@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peniel-next-v31-offline';
+const CACHE_NAME = 'peniel-next-v32-church-access';
 const APP_SHELL = [
   './',
   './index.html',

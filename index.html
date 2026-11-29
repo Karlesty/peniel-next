@@ -710,6 +710,16 @@ input,select,textarea{font-size:16px;}
     <div class="mt-5 p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900"><strong>Seguridad:</strong> los permisos reales siguen controlados por las reglas de Firebase. Esta pantalla no puede convertir un usuario de consulta en administrador.</div>
   </div>
 </div>
+<div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80" id="church-access-admin-card">
+  <div class="flex items-center gap-3 mb-4"><div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center"><i class="fas fa-key"></i></div><div><h2 class="font-extrabold text-slate-900">Administradores por iglesia</h2><p class="text-xs text-slate-500">Vincula cada cuenta de administrador con una sola iglesia.</p></div></div>
+  <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 mb-4"><strong>Importante:</strong> la vinculación se aplica también en Firebase. Un administrador de iglesia no puede cambiar a otra iglesia ni consultar sus datos.</div>
+  <div class="grid md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
+    <div><label class="block text-xs font-bold text-slate-600 mb-2">Correo de la cuenta</label><input id="church-access-email" type="email" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm" placeholder="admin@peniel.com"></div>
+    <div><label class="block text-xs font-bold text-slate-600 mb-2">Iglesia</label><select id="church-access-church" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"></select></div>
+    <button type="button" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold rounded-xl" onclick="saveChurchAdminAccess()"><i class="fas fa-link"></i> Vincular</button>
+  </div>
+  <div id="church-access-list" class="mt-5 space-y-2"></div>
+</div>
 <div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80">
   <div class="flex items-center gap-3 mb-4"><div class="w-11 h-11 rounded-xl bg-violet-50 text-violet-700 flex items-center justify-center"><i class="fas fa-sitemap"></i></div><div><h2 class="font-extrabold text-slate-900">Administración territorial</h2><p class="text-xs text-slate-500">La gestión de Distrito e Iglesias permanece en su módulo independiente.</p></div></div>
   <button type="button" onclick="switchView('district-structure')" class="inline-flex items-center gap-2 px-4 py-2.5 bg-violet-600 hover:bg-violet-700 text-white text-sm font-bold rounded-xl"><i class="fas fa-church"></i> Gestionar Distrito e Iglesias</button>
@@ -2364,7 +2374,7 @@ input,select,textarea{font-size:16px;}
 <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
         import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc as firestoreSetDoc, getDocs, onSnapshot, collection, deleteDoc as firestoreDeleteDoc, writeBatch as firestoreWriteBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc as firestoreSetDoc, getDoc, getDocs, onSnapshot, collection, query, where, deleteDoc as firestoreDeleteDoc, writeBatch as firestoreWriteBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. CONFIGURACIÓN NUBE Y MANIFIESTO PWA
@@ -2373,6 +2383,7 @@ input,select,textarea{font-size:16px;}
         let db = null;
         let auth = null;
         let currentUser = null;
+        let churchAccessProfile = null;
         let cloudReady = false;
         let firebaseInitPromise = null;
 
@@ -2749,31 +2760,62 @@ input,select,textarea{font-size:16px;}
                 cloudReady = true;
                 updateOfflineConnectivityStatus();
 
-                // El rol se determina por el UID real de Firebase, no por un valor del navegador.
+                // El acceso se determina por Firebase Authentication y por la vinculación
+                // de la cuenta a una iglesia. El Administrador General se identifica por UID.
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
                 const VIEWER_UID = 'kNRbaEPzJBXaHCUISeOf40lQR3D2';
-                if (currentUser && currentUser.uid === ADMIN_UID) {
-                    currentUserRole = 'admin';
-                    sessionStorage.setItem('ja_session_role', 'admin');
-                } else if (currentUser && currentUser.uid === VIEWER_UID) {
-                    currentUserRole = 'viewer';
-                    sessionStorage.setItem('ja_session_role', 'viewer');
+                if (currentUser) {
+                    await loadChurchAccessProfile();
+                    if (currentUser.uid === ADMIN_UID) {
+                        currentUserRole = 'admin';
+                        churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
+                        sessionStorage.setItem('ja_session_role', 'admin');
+                    } else if (currentUser.uid === VIEWER_UID) {
+                        currentUserRole = 'viewer';
+                        sessionStorage.setItem('ja_session_role', 'viewer');
+                    } else if (churchAccessProfile?.role === 'churchAdmin') {
+                        currentUserRole = 'churchAdmin';
+                        sessionStorage.setItem('ja_session_role', 'churchAdmin');
+                        forceAssignedChurch();
+                    } else {
+                        currentUserRole = null;
+                        sessionStorage.removeItem('ja_session_role');
+                    }
                 } else {
                     currentUserRole = null;
+                    churchAccessProfile = null;
                     sessionStorage.removeItem('ja_session_role');
                 }
 
                 // Firebase conserva la sesión localmente. Esto permite volver a abrir
                 // Peniel Next sin Internet y recuperar el último usuario autenticado.
-                onAuthStateChanged(auth, (user) => {
+                onAuthStateChanged(auth, async (user) => {
                     currentUser = user || null;
+                    churchAccessProfile = null;
                     if (user && user.uid === ADMIN_UID) {
                         currentUserRole = 'admin';
+                        churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
                         sessionStorage.setItem('ja_session_role', 'admin');
                     } else if (user && user.uid === VIEWER_UID) {
                         currentUserRole = 'viewer';
                         sessionStorage.setItem('ja_session_role', 'viewer');
-                    } else if (!user) {
+                    } else if (user) {
+                        try {
+                            await loadChurchAccessProfile();
+                            if (churchAccessProfile?.role === 'churchAdmin') {
+                                currentUserRole = 'churchAdmin';
+                                sessionStorage.setItem('ja_session_role', 'churchAdmin');
+                                forceAssignedChurch();
+                            } else {
+                                currentUserRole = null;
+                                sessionStorage.removeItem('ja_session_role');
+                            }
+                        } catch (error) {
+                            console.warn('No se pudo comprobar la vinculación de la iglesia:', error);
+                            currentUserRole = null;
+                            sessionStorage.removeItem('ja_session_role');
+                        }
+                    } else {
                         currentUserRole = null;
                         sessionStorage.removeItem('ja_session_role');
                     }
@@ -2815,7 +2857,8 @@ input,select,textarea{font-size:16px;}
             }, (err) => console.error('Error config nube:', err));
 
             // 2. Escuchar Miembros en Tiempo Real
-            const membersCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_members');
+            const membersBaseCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_members');
+            const membersCol = isChurchAdmin() ? query(membersBaseCol, where('churchId', '==', getAssignedChurchContext().churchId)) : membersBaseCol;
             let firstMembersLoad = true;
             onSnapshot(membersCol, async (snapshot) => {
                 firstMembersLoad = false;
@@ -2848,7 +2891,8 @@ input,select,textarea{font-size:16px;}
             }, (err) => console.error('Error miembros nube:', err));
 
             // 3. Escuchar Programaciones en Tiempo Real
-            const schedulesCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_schedules');
+            const schedulesBaseCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_schedules');
+            const schedulesCol = isChurchAdmin() ? query(schedulesBaseCol, where('churchId', '==', getAssignedChurchContext().churchId)) : schedulesBaseCol;
             onSnapshot(schedulesCol, async (snapshot) => {
                 const allSchedules = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                 const migrationWrites = [];
@@ -2888,7 +2932,8 @@ input,select,textarea{font-size:16px;}
             }, (err) => console.error('Error programas nube:', err));
 
             // Registro Programas Semanales
-            const regCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations');
+            const regBaseCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations');
+            const regCol = isChurchAdmin() ? query(regBaseCol, where('churchId', '==', getAssignedChurchContext().churchId)) : regBaseCol;
             onSnapshot(regCol, async snap => {
                 const ctx = getActiveChurchContext();
                 const migrationWrites = [];
@@ -2907,7 +2952,8 @@ input,select,textarea{font-size:16px;}
             }, err=>console.error('Error registro programas:',err));
 
             // 4. Escuchar Finanzas en Tiempo Real, separadas por iglesia
-            const financeCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_finances');
+            const financeBaseCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_finances');
+            const financeCol = isChurchAdmin() ? query(financeBaseCol, where('churchId', '==', getAssignedChurchContext().churchId)) : financeBaseCol;
             onSnapshot(financeCol, async snap => {
                 const ctx = getActiveChurchContext();
                 const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -2927,7 +2973,8 @@ input,select,textarea{font-size:16px;}
             }, err => console.error('Error finanzas nube:', err));
 
             // Presupuestos financieros por iglesia
-            const financeBudgetCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_finance_budgets');
+            const financeBudgetBaseCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_finance_budgets');
+            const financeBudgetCol = isChurchAdmin() ? query(financeBudgetBaseCol, where('churchId', '==', getAssignedChurchContext().churchId)) : financeBudgetBaseCol;
             onSnapshot(financeBudgetCol, async snap => {
                 const ctx = getActiveChurchContext();
                 const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -3044,13 +3091,77 @@ input,select,textarea{font-size:16px;}
         }
 
         async function syncClubActivitiesToCloud() {
-            if (!cloudReady || !currentUser || !db) return;
+            if (!cloudReady || !currentUser || !db || !isSuperAdmin()) return;
             const clubsRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_settings', 'clubs');
             await queueSetDoc(clubsRef, clubActivities);
         }
 
+        const GENERAL_ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
+        const CONSULTA_UID = 'kNRbaEPzJBXaHCUISeOf40lQR3D2';
+
+        function isSuperAdmin() {
+            return !!currentUser && currentUser.uid === GENERAL_ADMIN_UID;
+        }
+
+        function isChurchAdmin() {
+            return currentUserRole === 'churchAdmin' && !!churchAccessProfile?.churchId;
+        }
+
         function isAdmin() {
-            return currentUserRole === 'admin';
+            return currentUserRole === 'admin' || currentUserRole === 'churchAdmin';
+        }
+
+        function getAssignedChurchContext() {
+            if (!isChurchAdmin()) return null;
+            return {
+                churchId: String(churchAccessProfile.churchId || '').trim(),
+                churchName: String(churchAccessProfile.churchName || '').trim()
+            };
+        }
+
+        function forceAssignedChurch() {
+            const assigned = getAssignedChurchContext();
+            if (!assigned?.churchId) return;
+            const churches = Array.isArray(districtStructure.churches) ? districtStructure.churches : DEFAULT_DISTRICT_STRUCTURE.churches;
+            const matched = churches.find(name => normalizeChurchId(name) === assigned.churchId);
+            activeChurch = matched || assigned.churchName || activeChurch || 'Peniel';
+            sessionStorage.setItem('ja_active_church', activeChurch);
+        }
+
+        async function loadChurchAccessProfile() {
+            churchAccessProfile = null;
+            if (!cloudReady || !db || !currentUser?.email) return null;
+            if (currentUser.uid === GENERAL_ADMIN_UID) {
+                churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
+                return churchAccessProfile;
+            }
+            const email = String(currentUser.email || '').trim().toLowerCase();
+            if (!email) return null;
+            const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', email);
+            const snap = await getDoc(ref);
+            if (snap.exists()) {
+                const data = snap.data() || {};
+                churchAccessProfile = {
+                    role: data.role === 'churchAdmin' ? 'churchAdmin' : '',
+                    churchId: String(data.churchId || '').trim(),
+                    churchName: String(data.churchName || '').trim(),
+                    email
+                };
+            }
+            return churchAccessProfile;
+        }
+
+        function getChurchScopedCollection(collectionName) {
+            const ref = collection(db, 'artifacts', appId, 'public', 'data', collectionName);
+            if (isChurchAdmin()) {
+                return query(ref, where('churchId', '==', getAssignedChurchContext().churchId));
+            }
+            return ref;
+        }
+
+        function canUseChurch(churchName) {
+            if (!isChurchAdmin()) return true;
+            return normalizeChurchId(churchName) === getAssignedChurchContext().churchId;
         }
 
         // ==========================================
@@ -3147,14 +3258,19 @@ input,select,textarea{font-size:16px;}
                 const cred = await signInWithEmailAndPassword(auth, email, password);
                 currentUser = cred.user;
 
+                await loadChurchAccessProfile();
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
-                if (currentUser.uid !== ADMIN_UID) {
+                if (currentUser.uid === ADMIN_UID) {
+                    currentUserRole = 'admin';
+                    churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias', email: currentUser.email || '' };
+                } else if (churchAccessProfile?.role === 'churchAdmin' && churchAccessProfile.churchId) {
+                    currentUserRole = 'churchAdmin';
+                    forceAssignedChurch();
+                } else {
                     await signOut(auth);
-                    throw new Error('Esta cuenta no es la cuenta autorizada de administrador.');
+                    throw new Error('Esta cuenta no está vinculada a ninguna iglesia como administrador.');
                 }
-
-                currentUserRole = 'admin';
-                sessionStorage.setItem('ja_session_role', 'admin');
+                sessionStorage.setItem('ja_session_role', currentUserRole);
                 document.getElementById('admin-password-input').value = '';
                 applyRolePermissionsUI();
                 // Cargar las actividades después de autenticar al administrador.
@@ -3213,14 +3329,15 @@ input,select,textarea{font-size:16px;}
             const sidebarLabel = document.getElementById('sidebar-role-label');
             const sidebarDesc = document.getElementById('sidebar-role-desc');
 
-            if (currentUserRole === 'admin') {
+            if (currentUserRole === 'admin' || currentUserRole === 'churchAdmin') {
                 document.body.classList.remove('role-viewer');
-                mobileBadge.textContent = 'Admin';
+                const isGeneral = isSuperAdmin();
+                mobileBadge.textContent = isGeneral ? 'Admin General' : 'Admin de iglesia';
                 mobileBadge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-slate-950';
                 sidebarIcon.className = 'w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs';
                 sidebarIcon.innerHTML = '<i class="fas fa-user-shield"></i>';
-                sidebarLabel.textContent = 'Administrador';
-                sidebarDesc.textContent = 'Gestión total activa';
+                sidebarLabel.textContent = isGeneral ? 'Administrador General' : 'Administrador de iglesia';
+                sidebarDesc.textContent = isGeneral ? 'Acceso a todas las iglesias' : `Solo ${getAssignedChurchContext()?.churchName || 'iglesia asignada'}`;
             } else {
                 document.body.classList.add('role-viewer');
                 mobileBadge.textContent = 'Consulta';
@@ -3288,11 +3405,22 @@ input,select,textarea{font-size:16px;}
             const label = document.getElementById('active-church-label');
             if (!select || !label) return;
 
-            const churches = Array.isArray(districtStructure.churches) && districtStructure.churches.length
+            let churches = Array.isArray(districtStructure.churches) && districtStructure.churches.length
                 ? districtStructure.churches
                 : DEFAULT_DISTRICT_STRUCTURE.churches;
 
-            if (!churches.includes(activeChurch)) activeChurch = churches[0] || 'Peniel';
+            if (isChurchAdmin()) {
+                forceAssignedChurch();
+                const assigned = getAssignedChurchContext();
+                churches = churches.filter(church => normalizeChurchId(church) === assigned.churchId);
+                if (!churches.length && assigned.churchName) churches = [assigned.churchName];
+                select.disabled = true;
+                select.classList.add('opacity-70','cursor-not-allowed');
+            } else {
+                select.disabled = false;
+                select.classList.remove('opacity-70','cursor-not-allowed');
+                if (!churches.includes(activeChurch)) activeChurch = churches[0] || 'Peniel';
+            }
             select.innerHTML = churches.map(church => {
                 const safe = String(church).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
                 return `<option value="${safe}">${safe}</option>`;
@@ -3307,7 +3435,7 @@ input,select,textarea{font-size:16px;}
             try {
                 const ctx = getActiveChurchContext();
                 const regCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations');
-                const snap = await getDocs(regCol);
+                const snap = await getDocs(isChurchAdmin() ? query(regCol, where('churchId', '==', getAssignedChurchContext().churchId)) : regCol);
                 const migrationWrites = [];
                 const all = snap.docs.map(d => ({ id: d.id, ...d.data() }));
                 const migrated = all.map(r => {
@@ -3329,6 +3457,12 @@ input,select,textarea{font-size:16px;}
 
         function setActiveChurch(churchName) {
             const name = String(churchName || '').trim();
+            if (isChurchAdmin() && !canUseChurch(name)) {
+                forceAssignedChurch();
+                renderActiveChurchSelector();
+                showToast('Esta cuenta está vinculada a una sola iglesia y no puede cambiarla.', 'error');
+                return;
+            }
             const churches = Array.isArray(districtStructure.churches) ? districtStructure.churches : [];
             if (!name || !churches.includes(name)) return;
             if (name === activeChurch) return;
@@ -3355,7 +3489,7 @@ input,select,textarea{font-size:16px;}
             // al siguiente evento de Firestore.
             if (cloudReady && db) {
                 const schedulesCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_schedules');
-                getDocs(schedulesCol).then(async snapshot => {
+                getDocs(isChurchAdmin() ? query(schedulesCol, where('churchId', '==', getAssignedChurchContext().churchId)) : schedulesCol).then(async snapshot => {
                     const allSchedules = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
                     const migrationWrites = [];
                     const migratedSchedules = allSchedules.map(schedule => {
@@ -3386,7 +3520,7 @@ input,select,textarea{font-size:16px;}
                 }).catch(err => console.error('Error al cambiar programaciones por iglesia:', err));
 
                 const membersCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_members');
-                getDocs(membersCol).then(snapshot => {
+                getDocs(isChurchAdmin() ? query(membersCol, where('churchId', '==', getAssignedChurchContext().churchId)) : membersCol).then(snapshot => {
                     members = snapshot.docs
                         .map(d => ({ id: d.id, ...d.data() }))
                         .map(member => {
@@ -3418,7 +3552,7 @@ input,select,textarea{font-size:16px;}
             if (!districtInput || !list) return;
 
             districtInput.value = districtStructure.district || DEFAULT_DISTRICT_STRUCTURE.district;
-            districtInput.disabled = !isAdmin();
+            districtInput.disabled = !isSuperAdmin();
             renderActiveChurchSelector();
             refreshMemberChurchOptions(document.getElementById('member-church')?.value || getActiveChurchContext().churchName);
             list.innerHTML = '';
@@ -3431,7 +3565,7 @@ input,select,textarea{font-size:16px;}
                 row.className = 'flex items-center gap-2.5 p-3 rounded-xl border border-slate-200 bg-slate-50';
                 row.innerHTML = `
                     <div class="w-9 h-9 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0"><i class="fas fa-church"></i></div>
-                    <input type="text" value="${String(church || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}" data-church-index="${index}" class="district-church-input flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-slate-200 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm font-semibold" ${isAdmin() ? '' : 'disabled'}>
+                    <input type="text" value="${String(church || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}" data-church-index="${index}" class="district-church-input flex-1 min-w-0 px-3 py-2.5 rounded-lg border border-slate-200 bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm font-semibold" ${isSuperAdmin() ? '' : 'disabled'}>
                     <button type="button" onclick="removeDistrictChurch(${index})" class="admin-only w-9 h-9 rounded-lg bg-red-50 hover:bg-red-100 text-red-600 flex items-center justify-center" title="Eliminar iglesia"><i class="fas fa-trash"></i></button>
                 `;
                 list.appendChild(row);
@@ -3458,7 +3592,7 @@ input,select,textarea{font-size:16px;}
                     };
                 } else {
                     districtStructure = JSON.parse(JSON.stringify(DEFAULT_DISTRICT_STRUCTURE));
-                    if (isAdmin()) {
+                    if (isSuperAdmin()) {
                         queueSetDoc(structureRef, districtStructure, { merge: true }).catch(err => console.warn('No se pudo crear la estructura inicial:', err));
                     }
                 }
@@ -3470,8 +3604,8 @@ input,select,textarea{font-size:16px;}
         }
 
         function addDistrictChurch() {
-            if (!isAdmin()) {
-                showToast('Solo el administrador puede modificar la estructura.', 'error');
+            if (!isSuperAdmin()) {
+                showToast('Solo el Administrador General puede modificar la estructura del distrito e iglesias.', 'error');
                 return;
             }
             districtStructure.churches = Array.isArray(districtStructure.churches) ? districtStructure.churches : [];
@@ -3483,7 +3617,7 @@ input,select,textarea{font-size:16px;}
         }
 
         function removeDistrictChurch(index) {
-            if (!isAdmin()) return;
+            if (!isSuperAdmin()) return;
             const church = districtStructure.churches?.[index] || 'esta iglesia';
             if (!confirm(`¿Deseas eliminar "${church}" de la estructura del distrito?`)) return;
             districtStructure.churches.splice(index, 1);
@@ -3491,8 +3625,8 @@ input,select,textarea{font-size:16px;}
         }
 
         async function saveDistrictStructure() {
-            if (!isAdmin()) {
-                showToast('Solo el administrador puede guardar la estructura.', 'error');
+            if (!isSuperAdmin()) {
+                showToast('Solo el Administrador General puede guardar la estructura.', 'error');
                 return;
             }
             if (!cloudReady || !db || !currentUser) {
@@ -3537,6 +3671,7 @@ input,select,textarea{font-size:16px;}
         }
 
         function quickAction(action) {
+            if (action === 'church' && isChurchAdmin()) { showToast('Esta cuenta está vinculada a una sola iglesia y no puede cambiarla.', 'error'); return; }
             if (!isAdmin() && ['new-member','new-activity','new-program','finance'].includes(action)) {
                 showToast('Esta acción requiere permisos de administrador.', 'error');
                 return;
@@ -3599,6 +3734,57 @@ input,select,textarea{font-size:16px;}
             const church=document.getElementById('reports-active-church'); if(church) church.textContent=ctx.churchName; const exportChurch=document.getElementById('reports-export-church'); if(exportChurch) exportChurch.textContent=ctx.churchName;
         }
 
+        async function renderChurchAccessManager() {
+            const card = document.getElementById('church-access-admin-card');
+            const select = document.getElementById('church-access-church');
+            const list = document.getElementById('church-access-list');
+            if (!card || !select || !list) return;
+            if (!isSuperAdmin()) { card.classList.add('hidden'); return; }
+            card.classList.remove('hidden');
+            const churches = getChurchesList();
+            select.innerHTML = churches.map(ch => `<option value="${escapeActivityHtml(ch)}">${escapeActivityHtml(ch)}</option>`).join('');
+            try {
+                const col = collection(db, 'artifacts', appId, 'public', 'data', 'ja_church_access');
+                const snap = await getDocs(col);
+                const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.role === 'churchAdmin');
+                if (!rows.length) { list.innerHTML = '<div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">Todavía no hay administradores de iglesia vinculados.</div>'; return; }
+                list.innerHTML = rows.sort((a,b)=>String(a.churchName||'').localeCompare(String(b.churchName||''))).map(row => `
+                  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div><p class="text-sm font-bold text-slate-800">${escapeActivityHtml(row.email || row.id)}</p><p class="text-xs text-slate-500">${escapeActivityHtml(row.churchName || row.churchId || '')}</p></div>
+                    <button type="button" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 text-xs font-bold" onclick="removeChurchAdminAccess('${escapeActivityHtml(row.id)}')"><i class="fas fa-unlink mr-1"></i>Desvincular</button>
+                  </div>`).join('');
+            } catch (error) {
+                console.error('Error cargando administradores por iglesia:', error);
+                list.innerHTML = '<div class="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">No fue posible cargar las vinculaciones.</div>';
+            }
+        }
+
+        async function saveChurchAdminAccess() {
+            if (!isSuperAdmin() || !db || !currentUser) { showToast('Solo el Administrador General puede gestionar estas vinculaciones.', 'error'); return; }
+            const email = String(document.getElementById('church-access-email')?.value || '').trim().toLowerCase();
+            const churchName = String(document.getElementById('church-access-church')?.value || '').trim();
+            if (!email || !email.includes('@')) { showToast('Escribe un correo válido.', 'error'); return; }
+            if (!churchName) { showToast('Selecciona una iglesia.', 'error'); return; }
+            if (email === String(currentUser.email || '').trim().toLowerCase()) { showToast('La cuenta del Administrador General no necesita vinculación.', 'error'); return; }
+            const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', email);
+            try {
+                await queueSetDoc(ref, { role: 'churchAdmin', email, churchId: normalizeChurchId(churchName), churchName, updatedAt: new Date().toISOString(), updatedBy: currentUser.uid }, { merge: true });
+                document.getElementById('church-access-email').value = '';
+                await renderChurchAccessManager();
+                showToast(`Cuenta vinculada a ${churchName}.`, 'success');
+            } catch (error) { console.error(error); showToast('No fue posible guardar la vinculación.', 'error'); }
+        }
+
+        async function removeChurchAdminAccess(email) {
+            if (!isSuperAdmin() || !db || !email) return;
+            if (!confirm(`¿Deseas quitar la vinculación de ${email}?`)) return;
+            try {
+                await queueDeleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', email));
+                await renderChurchAccessManager();
+                showToast('Vinculación eliminada.', 'success');
+            } catch (error) { console.error(error); showToast('No fue posible eliminar la vinculación.', 'error'); }
+        }
+
         function renderAdminSettings() {
             const roleBadge = document.getElementById('admin-settings-role-badge');
             const access = document.getElementById('admin-access-status');
@@ -3609,21 +3795,24 @@ input,select,textarea{font-size:16px;}
             if (!roleBadge || !access) return;
             if (backupChurch) backupChurch.textContent = getActiveChurchContext().churchName;
             const admin = isAdmin();
+            const general = isSuperAdmin();
             roleBadge.className = `inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border text-sm font-bold ${admin ? 'bg-emerald-50 text-emerald-800 border-emerald-200' : 'bg-slate-100 text-slate-700 border-slate-200'}`;
-            roleBadge.innerHTML = `<i class="fas ${admin ? 'fa-user-shield' : 'fa-eye'}"></i><span>${admin ? 'Administrador' : 'Usuario de consulta'}</span>`;
+            roleBadge.innerHTML = `<i class="fas ${admin ? 'fa-user-shield' : 'fa-eye'}"></i><span>${general ? 'Administrador General' : (admin ? 'Administrador de iglesia' : 'Usuario de consulta')}</span>`;
             if (name) name.value = cloudAppBrand.appName || 'Peniel Next';
             if (tagline) tagline.value = cloudAppBrand.tagline || 'La próxima generación con propósito.';
             if (preview) preview.innerHTML = cloudAppBrand.logoDataUrl ? `<img src="${cloudAppBrand.logoDataUrl}" alt="Logo" class="w-full h-full object-cover">` : PENIEL_NEXT_ICON_SVG;
-            document.querySelectorAll('.admin-setting-input').forEach(el => el.disabled = !admin);
+            document.querySelectorAll('.admin-setting-input').forEach(el => el.disabled = !general);
             const uid = currentUser?.uid || 'No disponible';
             access.innerHTML = `
-              <div class="flex items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200"><span class="text-xs font-bold text-slate-500">Rol actual</span><span class="text-sm font-extrabold text-slate-900">${admin ? 'Administrador' : 'Usuario de consulta'}</span></div>
+              <div class="flex items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200"><span class="text-xs font-bold text-slate-500">Rol actual</span><span class="text-sm font-extrabold text-slate-900">${general ? 'Administrador General' : (admin ? 'Administrador de iglesia' : 'Usuario de consulta')}</span></div>
+              ${isChurchAdmin() ? `<div class="flex items-center justify-between gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-200"><span class="text-xs font-bold text-emerald-700">Iglesia vinculada</span><span class="text-sm font-extrabold text-emerald-900">${getAssignedChurchContext().churchName}</span></div>` : ''}
               <div class="flex items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200"><span class="text-xs font-bold text-slate-500">Sesión Firebase</span><span class="text-sm font-extrabold ${currentUser ? 'text-emerald-700' : 'text-red-600'}">${currentUser ? 'Autenticada' : 'No autenticada'}</span></div>
               <div class="p-4 rounded-xl bg-slate-50 border border-slate-200"><span class="text-xs font-bold text-slate-500 block mb-1">Identificador de sesión</span><span class="text-xs font-mono text-slate-700 break-all">${uid}</span></div>`;
+            renderChurchAccessManager();
         }
 
         async function saveAdminBrandSettings() {
-            if (!isAdmin()) { showToast('Solo el administrador puede cambiar la configuración.', 'error'); return; }
+            if (!isSuperAdmin()) { showToast('Solo el Administrador General puede cambiar la identidad global de la aplicación.', 'error'); return; }
             if (!cloudReady || !db || !currentUser) { showToast('La sesión en la nube no está disponible.', 'error'); return; }
             const name = String(document.getElementById('admin-app-name')?.value || '').trim() || 'Peniel Next';
             const tagline = String(document.getElementById('admin-app-tagline')?.value || '').trim() || 'La próxima generación con propósito.';
@@ -3766,7 +3955,7 @@ input,select,textarea{font-size:16px;}
                     data: {}
                 };
                 for (const [collectionName, key] of collections) {
-                    const snap = await getDocs(collection(db, 'artifacts', appId, 'public', 'data', collectionName));
+                    const snap = await getDocs(getChurchScopedCollection(collectionName));
                     const rows = snap.docs.map(d => ({ id: d.id, ...d.data() }));
                     backup.data[key] = rows.filter(row => {
                         if (collectionName === 'ja_members') return isMemberInActiveChurch(row);
@@ -3995,6 +4184,7 @@ input,select,textarea{font-size:16px;}
                 renderReportsHub();
             }
             if (viewName === 'district-structure') {
+                if (!isSuperAdmin()) { showToast('Solo el Administrador General puede gestionar Distrito e Iglesias.', 'error'); return; }
                 loadDistrictStructure();
                 renderDistrictStructure();
             }
@@ -6634,7 +6824,7 @@ input,select,textarea{font-size:16px;}
             try {
                 if (!db) return;
                 const activitiesRef = collection(db, 'artifacts', appId, 'public', 'data', 'ja_activities');
-                const snapshot = await getDocs(activitiesRef);
+                const snapshot = await getDocs(isChurchAdmin() ? query(activitiesRef, where('churchId', '==', getAssignedChurchContext().churchId)) : activitiesRef);
                 const allActivities = snapshot.docs.map(item => ({ id: item.id, ...item.data() }));
                 const migrationWrites = [];
                 const migratedActivities = allActivities.map(activity => {
@@ -7151,7 +7341,7 @@ input,select,textarea{font-size:16px;}
         function formatFinanceMoney(value) { return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(value || 0)); }
         async function loadFinancesForActiveChurch() {
             if (!cloudReady || !db || !currentUser) return;
-            try { const ref=collection(db,'artifacts',appId,'public','data','ja_finances'); const snap=await getDocs(ref); const ctx=getActiveChurchContext(); const all=snap.docs.map(d=>({id:d.id,...d.data()})); const writes=[]; const migrated=all.map(item=>{if(!item.churchId||!item.churchName){const fixed={...item,churchId:normalizeChurchId('Peniel'),churchName:'Peniel'};if(isAdmin()&&item.id)writes.push(queueSetDoc(doc(db,'artifacts',appId,'public','data','ja_finances',item.id),{churchId:fixed.churchId,churchName:fixed.churchName},{merge:true}));return fixed;}return item;});if(writes.length)await Promise.allSettled(writes);financeRecords=migrated.filter(item=>(item.churchId||normalizeChurchId(item.churchName||''))===ctx.churchId);financeRecords.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));renderFinances(); } catch(e){console.error('Error cargando finanzas por iglesia:',e);}
+            try { const ref=collection(db,'artifacts',appId,'public','data','ja_finances'); const snap=await getDocs(isChurchAdmin() ? query(ref, where('churchId','==',getAssignedChurchContext().churchId)) : ref); const ctx=getActiveChurchContext(); const all=snap.docs.map(d=>({id:d.id,...d.data()})); const writes=[]; const migrated=all.map(item=>{if(!item.churchId||!item.churchName){const fixed={...item,churchId:normalizeChurchId('Peniel'),churchName:'Peniel'};if(isAdmin()&&item.id)writes.push(queueSetDoc(doc(db,'artifacts',appId,'public','data','ja_finances',item.id),{churchId:fixed.churchId,churchName:fixed.churchName},{merge:true}));return fixed;}return item;});if(writes.length)await Promise.allSettled(writes);financeRecords=migrated.filter(item=>(item.churchId||normalizeChurchId(item.churchName||''))===ctx.churchId);financeRecords.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));renderFinances(); } catch(e){console.error('Error cargando finanzas por iglesia:',e);}
         }
         function getFilteredFinanceRecords(){const search=String(document.getElementById('finance-search')?.value||'').trim().toLowerCase(),type=document.getElementById('finance-filter-type')?.value||'',category=document.getElementById('finance-filter-category')?.value||'',from=document.getElementById('finance-filter-from')?.value||'',to=document.getElementById('finance-filter-to')?.value||'';return financeRecords.filter(x=>{const hay=`${x.concept||''} ${x.responsible||''} ${x.notes||''}`.toLowerCase();return(!search||hay.includes(search))&&(!type||x.type===type)&&(!category||x.category===category)&&(!from||String(x.date||'')>=from)&&(!to||String(x.date||'')<=to);});}
         function renderFinances(){const ctx=getActiveChurchContext();const church=document.getElementById('finance-active-church');if(church)church.textContent=ctx.churchName;const rows=getFilteredFinanceRecords(),income=rows.filter(x=>x.type==='Ingreso').reduce((s,x)=>s+Number(x.amount||0),0),expense=rows.filter(x=>x.type==='Gasto').reduce((s,x)=>s+Number(x.amount||0),0),set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};set('finance-total-income',formatFinanceMoney(income));set('finance-total-expense',formatFinanceMoney(expense));set('finance-balance',formatFinanceMoney(income-expense));set('finance-count',rows.length);set('finance-history-count',`${rows.length} ${rows.length===1?'movimiento':'movimientos'}`);const tbody=document.getElementById('finance-list'),empty=document.getElementById('finance-empty');if(!tbody)return;if(!rows.length){tbody.innerHTML='';if(empty)empty.classList.remove('hidden');return;}if(empty)empty.classList.add('hidden');tbody.innerHTML=rows.map(x=>{const pos=x.type==='Ingreso';return `<tr class="border-b border-slate-100 hover:bg-slate-50"><td class="px-3 py-3 text-xs whitespace-nowrap">${escapeActivityHtml(x.date||'')}</td><td class="px-3 py-3 text-xs font-bold ${pos?'text-emerald-700':'text-red-700'}">${pos?'Ingreso':'Gasto'}</td><td class="px-3 py-3 text-xs font-bold text-slate-800">${escapeActivityHtml(x.concept||'')}</td><td class="px-3 py-3 text-xs text-slate-600">${escapeActivityHtml(x.category||'')}</td><td class="px-3 py-3 text-xs text-slate-600">${escapeActivityHtml(x.responsible||'')}</td><td class="px-3 py-3 text-xs font-extrabold text-right ${pos?'text-emerald-700':'text-red-700'}">${formatFinanceMoney(x.amount)}</td><td class="px-3 py-3 text-xs text-slate-500">${escapeActivityHtml(x.notes||'')}</td><td class="px-3 py-3 text-center whitespace-nowrap admin-only"><button type="button" onclick="editFinance('${x.id}')" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold mr-1">Editar</button><button type="button" onclick="deleteFinance('${x.id}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-700 text-[11px] font-bold">Borrar</button></td></tr>`;}).join('');applyRoleVisibility();renderFinancialReport();}
@@ -7664,7 +7854,10 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
             downloadActiveChurchBackup,
             previewBackupFile,
             restoreActiveChurchBackup,
-            renderRestoreBackupContext
+            renderRestoreBackupContext,
+            saveChurchAdminAccess,
+            removeChurchAdminAccess,
+            renderChurchAccessManager
         });
 
         // Advertencia nativa del navegador al recargar, cerrar o abandonar la página.
