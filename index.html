@@ -2401,7 +2401,7 @@ input,select,textarea{font-size:16px;}
                 offline: { text: 'Sin conexión · guardado local', dot: 'bg-amber-400', cls: 'text-amber-300', spin: false },
                 syncing: { text: 'Sincronizando…', dot: 'bg-blue-400', cls: 'text-blue-300', spin: true },
                 synced: { text: 'Sincronizado', dot: 'bg-emerald-400', cls: 'text-emerald-400', spin: false },
-                error: { text: 'Sincronización pendiente', dot: 'bg-red-400', cls: 'text-red-300', spin: false }
+                error: { text: 'Error de sincronización', dot: 'bg-red-400', cls: 'text-red-300', spin: false }
             };
             const cfg = configs[state] || configs.synced;
             const label = detail || cfg.text;
@@ -2448,10 +2448,17 @@ input,select,textarea{font-size:16px;}
             offlineSyncPendingWrites++;
             updateOfflineConnectivityStatus();
             return promise.then(result => {
-                checkOfflinePendingWrites();
+                offlineSyncPendingWrites = Math.max(0, offlineSyncPendingWrites - 1);
+                if (navigator.onLine) {
+                    checkOfflinePendingWrites();
+                } else {
+                    setOfflineSyncStatus('offline');
+                }
                 return result;
             }).catch(err => {
+                offlineSyncPendingWrites = Math.max(0, offlineSyncPendingWrites - 1);
                 if (navigator.onLine) setOfflineSyncStatus('error');
+                else setOfflineSyncStatus('offline');
                 throw err;
             });
         }
@@ -3031,12 +3038,26 @@ input,select,textarea{font-size:16px;}
         function refreshMemberChurchOptions(selectedValue = '') {
             const select = document.getElementById('member-church');
             if (!select) return;
-            const churches = getChurchesList();
-            const selected = selectedValue || getActiveChurchContext().churchName;
+
+            let churches = getChurchesList();
+            let selected = selectedValue || getActiveChurchContext().churchName;
+
+            if (isChurchAdmin()) {
+                const assigned = getAssignedChurchContext();
+                churches = assigned?.churchName ? [assigned.churchName] : [];
+                selected = assigned?.churchName || selected;
+                select.disabled = true;
+                select.classList.add('opacity-70', 'cursor-not-allowed');
+            } else {
+                select.disabled = false;
+                select.classList.remove('opacity-70', 'cursor-not-allowed');
+            }
+
             select.innerHTML = '<option value="">Seleccionar iglesia</option>' + churches.map(ch => {
                 const safe = String(ch).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
                 return `<option value="${safe}">${safe}</option>`;
             }).join('');
+
             if (churches.includes(selected)) select.value = selected;
             else if (churches.length) select.value = churches[0];
         }
@@ -3058,10 +3079,20 @@ input,select,textarea{font-size:16px;}
             if (!cloudReady || !currentUser || !db) return;
             const context = getActiveChurchContext();
             const safeMember = { ...memberObj };
-            if (!safeMember.churchId || !safeMember.churchName) {
+
+            if (isChurchAdmin()) {
+                const assigned = getAssignedChurchContext();
+                const memberChurchId = safeMember.churchId || normalizeChurchId(safeMember.churchName || '');
+                if (!assigned?.churchId || memberChurchId !== assigned.churchId) {
+                    throw new Error('La cuenta de esta iglesia no puede guardar miembros de otra iglesia.');
+                }
+                safeMember.churchId = assigned.churchId;
+                safeMember.churchName = assigned.churchName;
+            } else if (!safeMember.churchId || !safeMember.churchName) {
                 safeMember.churchId = context.churchId;
                 safeMember.churchName = context.churchName;
             }
+
             const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_members', safeMember.id);
             await queueSetDoc(ref, safeMember);
         }
@@ -4581,6 +4612,10 @@ input,select,textarea{font-size:16px;}
             if (memberId) {
                 const m = members.find(item => item.id === memberId);
                 if (!m) return;
+                if (isChurchAdmin() && !isMemberInActiveChurch(m)) {
+                    showToast('No puedes editar miembros de otra iglesia.', 'error');
+                    return;
+                }
                 document.getElementById('modal-member-title').textContent = 'Editar Ficha de Miembro';
                 document.getElementById('member-id').value = m.id;
                 document.getElementById('member-name').value = m.name;
@@ -4654,7 +4689,7 @@ input,select,textarea{font-size:16px;}
             modal.classList.remove('flex');
         }
 
-        function saveMemberForm(e) {
+        async function saveMemberForm(e) {
             e.preventDefault();
             if (!isAdmin()) return;
             const id = document.getElementById('member-id').value;
@@ -4677,13 +4712,29 @@ input,select,textarea{font-size:16px;}
             const gmWorksClub = document.getElementById('member-gm-works-club').value;
             const gmClubRole = document.getElementById('member-gm-club-role').value;
             const roles = Array.from(document.querySelectorAll('input[name="member-roles"]:checked')).map(cb => cb.value);
-            const selectedChurchName = String(document.getElementById('member-church')?.value || '').trim();
+            let selectedChurchName = String(document.getElementById('member-church')?.value || '').trim();
             const validChurches = getChurchesList();
+
+            if (isChurchAdmin()) {
+                const assigned = getAssignedChurchContext();
+                selectedChurchName = assigned?.churchName || '';
+                const memberIdBeingEdited = id ? members.find(m => m.id === id) : null;
+                const existingChurchId = memberIdBeingEdited ? (memberIdBeingEdited.churchId || normalizeChurchId(memberIdBeingEdited.churchName || '')) : '';
+                if (!assigned?.churchId || (existingChurchId && existingChurchId !== assigned.churchId)) {
+                    showToast('Esta cuenta solo puede administrar miembros de su iglesia asignada.', 'error');
+                    return;
+                }
+            }
+
             if (!selectedChurchName || !validChurches.includes(selectedChurchName)) {
                 showToast('Selecciona una iglesia válida para el miembro.', 'error');
                 return;
             }
             const churchContext = { churchId: normalizeChurchId(selectedChurchName), churchName: selectedChurchName };
+            if (isChurchAdmin() && churchContext.churchId !== getAssignedChurchContext().churchId) {
+                showToast('No puedes asignar un miembro a otra iglesia.', 'error');
+                return;
+            }
             const payload = {
                 name, documentType, documentNumber, birthDate, phone, email, bloodType, eps,
                 emergencyName, emergencyPhone, allergies, baptized, baptismDate,
@@ -4698,28 +4749,32 @@ input,select,textarea{font-size:16px;}
                 return;
             }
 
-            if (id) {
-                const index = members.findIndex(m => m.id === id);
-                if (index !== -1) {
+            try {
+                if (id) {
+                    const index = members.findIndex(m => m.id === id);
+                    if (index === -1) return;
                     const updated = { ...members[index], ...payload };
+                    await syncMemberToCloud(updated);
                     members[index] = updated;
-                    syncMemberToCloud(updated);
                     showToast('Ficha sincronizada en la nube.', 'success');
+                } else {
+                    const newMember = {
+                        id: 'm_' + Date.now(),
+                        ...payload,
+                        clubClass: '',
+                        presentToday: false
+                    };
+                    await syncMemberToCloud(newMember);
+                    members.unshift(newMember);
+                    showToast('Nuevo miembro sincronizado en la nube.', 'success');
                 }
-            } else {
-                const newMember = {
-                    id: 'm_' + Date.now(),
-                    ...payload,
-                    clubClass: '',
-                    presentToday: false
-                };
-                members.unshift(newMember);
-                syncMemberToCloud(newMember);
-                showToast('Nuevo miembro sincronizado en la nube.', 'success');
-            }
 
-            refreshAllUI();
-            closeMemberModal();
+                refreshAllUI();
+                closeMemberModal();
+            } catch (error) {
+                console.error('Error guardando miembro:', error);
+                showToast(error?.message || 'No se pudo guardar el miembro.', 'error');
+            }
         }
 
         function openMemberDetailModal(memberId) {
