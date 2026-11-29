@@ -101,6 +101,9 @@
 #sidebar::-webkit-scrollbar-thumb{background:#475569;border-radius:999px;border:2px solid #0f172a;}
 #sidebar::-webkit-scrollbar-thumb:hover{background:#64748b;}
 </style>
+<style id="peniel-offline-sync-ui">
+  #mobile-sync-status, #sidebar-sync-indicator { transition: color .2s ease, opacity .2s ease; }
+</style>
 
 <meta name="theme-color" content="#0f172a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -2421,8 +2424,8 @@ input,select,textarea{font-size:16px;}
 <!-- ========================================================== -->
 <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import { getFirestore, doc, setDoc, getDocs, onSnapshot, collection, deleteDoc, writeBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc as firestoreSetDoc, getDocs, onSnapshot, collection, deleteDoc as firestoreDeleteDoc, writeBatch as firestoreWriteBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
         // 1. CONFIGURACIÓN NUBE Y MANIFIESTO PWA
@@ -2433,6 +2436,92 @@ input,select,textarea{font-size:16px;}
         let currentUser = null;
         let cloudReady = false;
         let firebaseInitPromise = null;
+
+        // ==========================================
+        // ETAPA 31: MODO SIN INTERNET Y SINCRONIZACIÓN
+        // ==========================================
+        let offlineSyncPendingWrites = 0;
+        let offlineSyncCheckTimer = null;
+        let offlineLastStatus = '';
+
+        function setOfflineSyncStatus(state, detail = '') {
+            const mobile = document.getElementById('mobile-sync-status');
+            const sidebar = document.getElementById('sidebar-sync-indicator');
+            const configs = {
+                offline: { text: 'Sin conexión · guardado local', dot: 'bg-amber-400', cls: 'text-amber-300', spin: false },
+                syncing: { text: 'Sincronizando…', dot: 'bg-blue-400', cls: 'text-blue-300', spin: true },
+                synced: { text: 'Sincronizado', dot: 'bg-emerald-400', cls: 'text-emerald-400', spin: false },
+                error: { text: 'Sincronización pendiente', dot: 'bg-red-400', cls: 'text-red-300', spin: false }
+            };
+            const cfg = configs[state] || configs.synced;
+            const label = detail || cfg.text;
+            if (mobile) {
+                mobile.className = `text-[11px] flex items-center gap-1 ${cfg.cls}`;
+                mobile.innerHTML = `<span class="w-1.5 h-1.5 rounded-full ${cfg.dot} ${cfg.spin ? 'animate-pulse' : ''}"></span> ${label}`;
+            }
+            if (sidebar) {
+                sidebar.className = `inline-flex items-center gap-1.5 text-xs font-medium ${cfg.cls}`;
+                sidebar.innerHTML = `<span class="w-2 h-2 rounded-full ${cfg.dot} ${cfg.spin ? 'animate-pulse' : ''}"></span> ${label}`;
+            }
+            offlineLastStatus = state;
+        }
+
+        function updateOfflineConnectivityStatus() {
+            if (!navigator.onLine) {
+                setOfflineSyncStatus('offline');
+                return;
+            }
+            if (offlineSyncPendingWrites > 0) {
+                setOfflineSyncStatus('syncing');
+            } else {
+                setOfflineSyncStatus('synced');
+            }
+        }
+
+        async function checkOfflinePendingWrites() {
+            if (!db || !navigator.onLine) return;
+            if (offlineSyncCheckTimer) clearTimeout(offlineSyncCheckTimer);
+            offlineSyncCheckTimer = setTimeout(async () => {
+                try {
+                    if (offlineSyncPendingWrites > 0) setOfflineSyncStatus('syncing');
+                    await waitForPendingWrites(db);
+                    offlineSyncPendingWrites = 0;
+                    setOfflineSyncStatus('synced');
+                } catch (err) {
+                    console.warn('Sincronización pendiente:', err);
+                    if (navigator.onLine) setOfflineSyncStatus('error');
+                }
+            }, 250);
+        }
+
+        function registerOfflineWrite(promise) {
+            offlineSyncPendingWrites++;
+            updateOfflineConnectivityStatus();
+            return promise.then(result => {
+                checkOfflinePendingWrites();
+                return result;
+            }).catch(err => {
+                if (navigator.onLine) setOfflineSyncStatus('error');
+                throw err;
+            });
+        }
+
+        function queueSetDoc(...args) {
+            return registerOfflineWrite(firestoreSetDoc(...args));
+        }
+        function queueDeleteDoc(...args) {
+            return registerOfflineWrite(firestoreDeleteDoc(...args));
+        }
+        function queueWriteBatch(...args) {
+            return firestoreWriteBatch(...args);
+        }
+
+        window.addEventListener('online', () => {
+            setOfflineSyncStatus('syncing', 'Conexión recuperada · sincronizando…');
+            checkOfflinePendingWrites();
+        });
+        window.addEventListener('offline', () => setOfflineSyncStatus('offline'));
+        if (document.readyState !== 'loading') updateOfflineConnectivityStatus();
 
         // Estado principal de la aplicación
         let members = [];
@@ -2509,7 +2598,9 @@ input,select,textarea{font-size:16px;}
             tagline: 'La próxima generación con propósito.',
             logoDataUrl: ''
         };
-        let currentUserRole = sessionStorage.getItem('ja_session_role') || null; // 'admin' | 'viewer' | null
+        // La sesión de acceso es deliberadamente solo en memoria: cada apertura/reinicio exige credenciales.
+        let currentUserRole = null; // 'admin' | 'viewer' | null
+        sessionStorage.removeItem('ja_session_role');
         let manifestObjectUrl = null;
         let deferredInstallPrompt = null;
 
@@ -2707,24 +2798,56 @@ input,select,textarea{font-size:16px;}
                 };
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
-                db = getFirestore(app);
 
-                currentUser = auth.currentUser || null;
+                // Seguridad: no conservar la sesión de Firebase entre aperturas.
+                // Se usa memoria para que cerrar/recargar Peniel Next obligue a
+                // volver a introducir correo y contraseña, haya o no internet.
+                // La autenticación nueva sí requiere conexión con Firebase; no se
+                // guarda ninguna contraseña localmente.
+                await setPersistence(auth, inMemoryPersistence);
+                try {
+                    await signOut(auth);
+                } catch (authResetError) {
+                    console.warn('No se pudo limpiar una sesión anterior:', authResetError);
+                }
+
+                try {
+                    db = initializeFirestore(app, {
+                        localCache: persistentLocalCache({
+                            tabManager: persistentMultipleTabManager()
+                        })
+                    });
+                } catch (persistenceError) {
+                    console.warn('No se pudo activar la caché persistente multi-pestaña; usando caché disponible:', persistenceError);
+                    db = getFirestore(app);
+                }
+
+                currentUser = null;
+                currentUserRole = null;
+                sessionStorage.removeItem('ja_session_role');
                 cloudReady = true;
+                updateOfflineConnectivityStatus();
 
-                // El rol se determina por el UID real de Firebase, no por un valor del navegador.
+                // El rol se determina exclusivamente por el UID real de Firebase.
+                // Como la persistencia es en memoria, al abrir/recargar la aplicación
+                // el estado vuelve a ser no autenticado y se muestra el login.
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
                 const VIEWER_UID = 'kNRbaEPzJBXaHCUISeOf40lQR3D2';
-                if (currentUser && currentUser.uid === ADMIN_UID) {
-                    currentUserRole = 'admin';
-                    sessionStorage.setItem('ja_session_role', 'admin');
-                } else if (currentUser && currentUser.uid === VIEWER_UID) {
-                    currentUserRole = 'viewer';
-                    sessionStorage.setItem('ja_session_role', 'viewer');
-                } else {
-                    currentUserRole = null;
-                    sessionStorage.removeItem('ja_session_role');
-                }
+                onAuthStateChanged(auth, (user) => {
+                    currentUser = user || null;
+                    if (user && user.uid === ADMIN_UID) {
+                        currentUserRole = 'admin';
+                        sessionStorage.setItem('ja_session_role', 'admin');
+                    } else if (user && user.uid === VIEWER_UID) {
+                        currentUserRole = 'viewer';
+                        sessionStorage.setItem('ja_session_role', 'viewer');
+                    } else if (!user) {
+                        currentUserRole = null;
+                        sessionStorage.removeItem('ja_session_role');
+                    }
+                    applyRolePermissionsUI();
+                    updateOfflineConnectivityStatus();
+                });
             } catch (err) {
                 console.warn('Iniciando en modo local:', err);
                 cloudReady = false;
@@ -2751,7 +2874,7 @@ input,select,textarea{font-size:16px;}
                     };
                     applyBrandingToUI();
                 } else {
-                    setDoc(configRef, {
+                    queueSetDoc(configRef, {
                         appName: 'Peniel Next',
                         tagline: 'La próxima generación con propósito.',
                         logoDataUrl: ''
@@ -2803,7 +2926,7 @@ input,select,textarea{font-size:16px;}
                     if (!schedule.churchId || !schedule.churchName) {
                         const migrated = { ...schedule, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
                         if (isAdmin() && schedule.id) {
-                            migrationWrites.push(setDoc(
+                            migrationWrites.push(queueSetDoc(
                                 doc(db, 'artifacts', appId, 'public', 'data', 'ja_schedules', schedule.id),
                                 { churchId: migrated.churchId, churchName: migrated.churchName },
                                 { merge: true }
@@ -2841,7 +2964,7 @@ input,select,textarea{font-size:16px;}
                 const migratedRegs = allRegs.map(r => {
                     if (!r.churchId || !r.churchName) {
                         const fixed = { ...r, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
-                        if (isAdmin() && r.id) migrationWrites.push(setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations', r.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
+                        if (isAdmin() && r.id) migrationWrites.push(queueSetDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations', r.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
                         return fixed;
                     }
                     return r;
@@ -2860,7 +2983,7 @@ input,select,textarea{font-size:16px;}
                 const migrated = all.map(item => {
                     if (!item.churchId || !item.churchName) {
                         const fixed = { ...item, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
-                        if (isAdmin() && item.id) writes.push(setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_finances', item.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
+                        if (isAdmin() && item.id) writes.push(queueSetDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_finances', item.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
                         return fixed;
                     }
                     return item;
@@ -2880,7 +3003,7 @@ input,select,textarea{font-size:16px;}
                 const migrated = all.map(item => {
                     if (!item.churchId || !item.churchName) {
                         const fixed = { ...item, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
-                        if (isAdmin() && item.id) writes.push(setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_finance_budgets', item.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
+                        if (isAdmin() && item.id) writes.push(queueSetDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_finance_budgets', item.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
                         return fixed;
                     }
                     return item;
@@ -2895,7 +3018,7 @@ input,select,textarea{font-size:16px;}
             const clubsRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_settings', 'clubs');
             onSnapshot(clubsRef, async (snap) => {
                 if (!snap.exists()) {
-                    await setDoc(clubsRef, DEFAULT_CLUB_DATA);
+                    await queueSetDoc(clubsRef, DEFAULT_CLUB_DATA);
                     clubActivities = JSON.parse(JSON.stringify(DEFAULT_CLUB_DATA));
                 } else {
                     clubActivities = snap.data();
@@ -2961,13 +3084,13 @@ input,select,textarea{font-size:16px;}
                 safeMember.churchName = context.churchName;
             }
             const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_members', safeMember.id);
-            await setDoc(ref, safeMember);
+            await queueSetDoc(ref, safeMember);
         }
 
         async function deleteMemberFromCloud(memberId) {
             if (!cloudReady || !currentUser || !db) return;
             const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_members', memberId);
-            await deleteDoc(ref);
+            await queueDeleteDoc(ref);
         }
 
         async function syncScheduleToCloud(schedObj) {
@@ -2979,19 +3102,19 @@ input,select,textarea{font-size:16px;}
                 safeSchedule.churchName = context.churchName;
             }
             const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_schedules', safeSchedule.id);
-            await setDoc(ref, safeSchedule);
+            await queueSetDoc(ref, safeSchedule);
         }
 
         async function deleteScheduleFromCloud(schedId) {
             if (!cloudReady || !currentUser || !db) return;
             const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_schedules', schedId);
-            await deleteDoc(ref);
+            await queueDeleteDoc(ref);
         }
 
         async function syncClubActivitiesToCloud() {
             if (!cloudReady || !currentUser || !db) return;
             const clubsRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_settings', 'clubs');
-            await setDoc(clubsRef, clubActivities);
+            await queueSetDoc(clubsRef, clubActivities);
         }
 
         function isAdmin() {
@@ -3486,7 +3609,7 @@ input,select,textarea{font-size:16px;}
                 const migrated = all.map(r => {
                     if (!r.churchId || !r.churchName) {
                         const fixed = { ...r, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
-                        if (isAdmin() && r.id) migrationWrites.push(setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations', r.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
+                        if (isAdmin() && r.id) migrationWrites.push(queueSetDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_program_registrations', r.id), { churchId: fixed.churchId, churchName: fixed.churchName }, { merge: true }));
                         return fixed;
                     }
                     return r;
@@ -3535,7 +3658,7 @@ input,select,textarea{font-size:16px;}
                         if (!schedule.churchId || !schedule.churchName) {
                             const migrated = { ...schedule, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
                             if (isAdmin() && schedule.id) {
-                                migrationWrites.push(setDoc(
+                                migrationWrites.push(queueSetDoc(
                                     doc(db, 'artifacts', appId, 'public', 'data', 'ja_schedules', schedule.id),
                                     { churchId: migrated.churchId, churchName: migrated.churchName },
                                     { merge: true }
@@ -3632,7 +3755,7 @@ input,select,textarea{font-size:16px;}
                 } else {
                     districtStructure = JSON.parse(JSON.stringify(DEFAULT_DISTRICT_STRUCTURE));
                     if (isAdmin()) {
-                        setDoc(structureRef, districtStructure, { merge: true }).catch(err => console.warn('No se pudo crear la estructura inicial:', err));
+                        queueSetDoc(structureRef, districtStructure, { merge: true }).catch(err => console.warn('No se pudo crear la estructura inicial:', err));
                     }
                 }
                 renderDistrictStructure();
@@ -3699,7 +3822,7 @@ input,select,textarea{font-size:16px;}
             try {
                 const structureRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_settings', 'church_structure');
                 const data = { district, churches: normalized, updatedAt: new Date().toISOString() };
-                await setDoc(structureRef, data, { merge: true });
+                await queueSetDoc(structureRef, data, { merge: true });
                 districtStructure = { district, churches: normalized };
                 renderDistrictStructure();
                 showToast('Distrito e iglesias guardados correctamente.', 'success');
@@ -3805,7 +3928,7 @@ input,select,textarea{font-size:16px;}
                 if (logoDataUrl && logoDataUrl.length > 900000) { showToast('El logo es demasiado grande. Usa una imagen más pequeña.', 'error'); return; }
                 try {
                     const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_settings', 'main');
-                    await setDoc(ref, { appName: name, tagline, logoDataUrl: logoDataUrl || cloudAppBrand.logoDataUrl || '', updatedAt: new Date().toISOString() }, { merge: true });
+                    await queueSetDoc(ref, { appName: name, tagline, logoDataUrl: logoDataUrl || cloudAppBrand.logoDataUrl || '', updatedAt: new Date().toISOString() }, { merge: true });
                     cloudAppBrand = { appName: name, tagline, logoDataUrl: logoDataUrl || cloudAppBrand.logoDataUrl || '' };
                     applyBrandingToUI();
                     renderAdminSettings();
@@ -3895,7 +4018,7 @@ input,select,textarea{font-size:16px;}
                 for (const [collectionName, key] of groups) {
                     const rows = Array.isArray(pendingBackupRestore.data?.[key]) ? pendingBackupRestore.data[key] : [];
                     for (let start = 0; start < rows.length; start += 450) {
-                        const batch = writeBatch(db);
+                        const batch = queueWriteBatch(db);
                         rows.slice(start, start + 450).forEach(row => {
                             if (!row?.id) return;
                             const clean = { ...row, churchId: ctx.churchId, churchName: ctx.churchName, restoredAt: new Date().toISOString() };
@@ -5905,7 +6028,7 @@ input,select,textarea{font-size:16px;}
 
             if (cloudReady && currentUser && db) {
                 const configRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_settings', 'main');
-                await setDoc(configRef, { appName, logoDataUrl }, { merge: true });
+                await queueSetDoc(configRef, { appName, logoDataUrl }, { merge: true });
             }
 
             closeBrandingModal();
@@ -6362,7 +6485,7 @@ input,select,textarea{font-size:16px;}
 
         async function saveActivityParticipants(activity) {
             const activityRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', activity.id);
-            await setDoc(activityRef, { participants: Array.isArray(activity.participants) ? activity.participants : [], churchId: getActiveChurchContext().churchId, churchName: getActiveChurchContext().churchName, updatedAt: new Date().toISOString() }, { merge: true });
+            await queueSetDoc(activityRef, { participants: Array.isArray(activity.participants) ? activity.participants : [], churchId: getActiveChurchContext().churchId, churchName: getActiveChurchContext().churchName, updatedAt: new Date().toISOString() }, { merge: true });
         }
 
         async function addExistingActivityParticipant(memberId) {
@@ -6711,7 +6834,7 @@ input,select,textarea{font-size:16px;}
                     const key = participant.memberId || `manual-${index}-${String(participant.name || '').trim().toLowerCase()}`;
                     attendance[key] = normalizeAttendanceStatus(pendingActivityAttendance[key]);
                 });
-                await setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', activity.id), {
+                await queueSetDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', activity.id), {
                     attendance,
                     churchId: getActiveChurchContext().churchId,
                     churchName: getActiveChurchContext().churchName,
@@ -6907,7 +7030,7 @@ input,select,textarea{font-size:16px;}
                 const migratedActivities = allActivities.map(activity => {
                     if (!activity.churchId || !activity.churchName) {
                         const migrated = { ...activity, churchId: normalizeChurchId('Peniel'), churchName: 'Peniel' };
-                        if (isAdmin()) migrationWrites.push(setDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', activity.id), { churchId: migrated.churchId, churchName: migrated.churchName }, { merge: true }));
+                        if (isAdmin()) migrationWrites.push(queueSetDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', activity.id), { churchId: migrated.churchId, churchName: migrated.churchName }, { merge: true }));
                         return migrated;
                     }
                     return activity;
@@ -7157,7 +7280,7 @@ input,select,textarea{font-size:16px;}
                     updatedAt: new Date().toISOString()
                 };
                 const activityRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', editingActivityId);
-                await setDoc(activityRef, updatedData, { merge: true });
+                await queueSetDoc(activityRef, updatedData, { merge: true });
 
                 const index = activities.findIndex(item => item.id === editingActivityId);
                 if (index !== -1) activities[index] = { ...activities[index], ...updatedData };
@@ -7189,7 +7312,7 @@ input,select,textarea{font-size:16px;}
 
             try {
                 const activityRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_activities', activityId);
-                await deleteDoc(activityRef);
+                await queueDeleteDoc(activityRef);
                 activities = activities.filter(item => item.id !== activityId);
                 if (editingActivityId === activityId) {
                     closeNewActivityForm();
@@ -7262,7 +7385,7 @@ input,select,textarea{font-size:16px;}
                 if (!db) throw new Error('Firebase Firestore no está disponible.');
 
                 const docRef = doc(collection(db, 'artifacts', appId, 'public', 'data', 'ja_activities'));
-                await setDoc(docRef, {
+                await queueSetDoc(docRef, {
                     ...activity,
                     id: docRef.id
                 });
@@ -7418,15 +7541,15 @@ input,select,textarea{font-size:16px;}
         function formatFinanceMoney(value) { return new Intl.NumberFormat('es-CO', { style: 'currency', currency: 'COP', maximumFractionDigits: 0 }).format(Number(value || 0)); }
         async function loadFinancesForActiveChurch() {
             if (!cloudReady || !db || !currentUser) return;
-            try { const ref=collection(db,'artifacts',appId,'public','data','ja_finances'); const snap=await getDocs(ref); const ctx=getActiveChurchContext(); const all=snap.docs.map(d=>({id:d.id,...d.data()})); const writes=[]; const migrated=all.map(item=>{if(!item.churchId||!item.churchName){const fixed={...item,churchId:normalizeChurchId('Peniel'),churchName:'Peniel'};if(isAdmin()&&item.id)writes.push(setDoc(doc(db,'artifacts',appId,'public','data','ja_finances',item.id),{churchId:fixed.churchId,churchName:fixed.churchName},{merge:true}));return fixed;}return item;});if(writes.length)await Promise.allSettled(writes);financeRecords=migrated.filter(item=>(item.churchId||normalizeChurchId(item.churchName||''))===ctx.churchId);financeRecords.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));renderFinances(); } catch(e){console.error('Error cargando finanzas por iglesia:',e);}
+            try { const ref=collection(db,'artifacts',appId,'public','data','ja_finances'); const snap=await getDocs(ref); const ctx=getActiveChurchContext(); const all=snap.docs.map(d=>({id:d.id,...d.data()})); const writes=[]; const migrated=all.map(item=>{if(!item.churchId||!item.churchName){const fixed={...item,churchId:normalizeChurchId('Peniel'),churchName:'Peniel'};if(isAdmin()&&item.id)writes.push(queueSetDoc(doc(db,'artifacts',appId,'public','data','ja_finances',item.id),{churchId:fixed.churchId,churchName:fixed.churchName},{merge:true}));return fixed;}return item;});if(writes.length)await Promise.allSettled(writes);financeRecords=migrated.filter(item=>(item.churchId||normalizeChurchId(item.churchName||''))===ctx.churchId);financeRecords.sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));renderFinances(); } catch(e){console.error('Error cargando finanzas por iglesia:',e);}
         }
         function getFilteredFinanceRecords(){const search=String(document.getElementById('finance-search')?.value||'').trim().toLowerCase(),type=document.getElementById('finance-filter-type')?.value||'',category=document.getElementById('finance-filter-category')?.value||'',from=document.getElementById('finance-filter-from')?.value||'',to=document.getElementById('finance-filter-to')?.value||'';return financeRecords.filter(x=>{const hay=`${x.concept||''} ${x.responsible||''} ${x.notes||''}`.toLowerCase();return(!search||hay.includes(search))&&(!type||x.type===type)&&(!category||x.category===category)&&(!from||String(x.date||'')>=from)&&(!to||String(x.date||'')<=to);});}
         function renderFinances(){const ctx=getActiveChurchContext();const church=document.getElementById('finance-active-church');if(church)church.textContent=ctx.churchName;const rows=getFilteredFinanceRecords(),income=rows.filter(x=>x.type==='Ingreso').reduce((s,x)=>s+Number(x.amount||0),0),expense=rows.filter(x=>x.type==='Gasto').reduce((s,x)=>s+Number(x.amount||0),0),set=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};set('finance-total-income',formatFinanceMoney(income));set('finance-total-expense',formatFinanceMoney(expense));set('finance-balance',formatFinanceMoney(income-expense));set('finance-count',rows.length);set('finance-history-count',`${rows.length} ${rows.length===1?'movimiento':'movimientos'}`);const tbody=document.getElementById('finance-list'),empty=document.getElementById('finance-empty');if(!tbody)return;if(!rows.length){tbody.innerHTML='';if(empty)empty.classList.remove('hidden');return;}if(empty)empty.classList.add('hidden');tbody.innerHTML=rows.map(x=>{const pos=x.type==='Ingreso';return `<tr class="border-b border-slate-100 hover:bg-slate-50"><td class="px-3 py-3 text-xs whitespace-nowrap">${escapeActivityHtml(x.date||'')}</td><td class="px-3 py-3 text-xs font-bold ${pos?'text-emerald-700':'text-red-700'}">${pos?'Ingreso':'Gasto'}</td><td class="px-3 py-3 text-xs font-bold text-slate-800">${escapeActivityHtml(x.concept||'')}</td><td class="px-3 py-3 text-xs text-slate-600">${escapeActivityHtml(x.category||'')}</td><td class="px-3 py-3 text-xs text-slate-600">${escapeActivityHtml(x.responsible||'')}</td><td class="px-3 py-3 text-xs font-extrabold text-right ${pos?'text-emerald-700':'text-red-700'}">${formatFinanceMoney(x.amount)}</td><td class="px-3 py-3 text-xs text-slate-500">${escapeActivityHtml(x.notes||'')}</td><td class="px-3 py-3 text-center whitespace-nowrap admin-only"><button type="button" onclick="editFinance('${x.id}')" class="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 text-[11px] font-bold mr-1">Editar</button><button type="button" onclick="deleteFinance('${x.id}')" class="px-2 py-1 rounded-lg bg-red-50 text-red-700 text-[11px] font-bold">Borrar</button></td></tr>`;}).join('');applyRoleVisibility();renderFinancialReport();}
         function clearFinanceFilters(){['finance-search','finance-filter-type','finance-filter-category','finance-filter-from','finance-filter-to'].forEach(id=>{const e=document.getElementById(id);if(e)e.value='';});renderFinances();}
         function cancelFinanceEdit(){const f=document.getElementById('finance-form');if(f)f.reset();const id=document.getElementById('finance-id');if(id)id.value='';const t=document.getElementById('finance-form-title');if(t)t.textContent='Registrar movimiento';const c=document.getElementById('finance-cancel-edit');if(c)c.classList.add('hidden');const d=document.getElementById('finance-date');if(d&&!d.value)d.value=new Date().toISOString().slice(0,10);}
         function editFinance(id){if(!isAdmin())return;const x=financeRecords.find(v=>v.id===id);if(!x)return;document.getElementById('finance-id').value=x.id;document.getElementById('finance-type').value=x.type||'Ingreso';document.getElementById('finance-concept').value=x.concept||'';document.getElementById('finance-date').value=x.date||'';document.getElementById('finance-amount').value=x.amount??'';document.getElementById('finance-responsible').value=x.responsible||'';document.getElementById('finance-category').value=x.category||'Actividades';document.getElementById('finance-notes').value=x.notes||'';document.getElementById('finance-form-title').textContent='Editar movimiento';document.getElementById('finance-cancel-edit').classList.remove('hidden');document.getElementById('finance-form').scrollIntoView({behavior:'smooth',block:'start'});}
-        async function saveFinance(event){event.preventDefault();if(!isAdmin()||!db||!currentUser)return;const ctx=getActiveChurchContext(),id=document.getElementById('finance-id').value.trim()||`fin_${Date.now()}`,existing=financeRecords.find(x=>x.id===id);if(existing&&(existing.churchId||normalizeChurchId(existing.churchName||''))!==ctx.churchId){showToast('Este movimiento pertenece a otra iglesia.','error');return;}const data={id,type:document.getElementById('finance-type').value,concept:document.getElementById('finance-concept').value.trim(),date:document.getElementById('finance-date').value,amount:Number(document.getElementById('finance-amount').value||0),responsible:document.getElementById('finance-responsible').value.trim(),category:document.getElementById('finance-category').value,notes:document.getElementById('finance-notes').value.trim(),churchId:ctx.churchId,churchName:ctx.churchName,updatedAt:new Date().toISOString(),createdAt:existing?.createdAt||new Date().toISOString()};try{await setDoc(doc(db,'artifacts',appId,'public','data','ja_finances',id),data,{merge:true});const i=financeRecords.findIndex(x=>x.id===id);if(i>=0)financeRecords[i]=data;else financeRecords.push(data);cancelFinanceEdit();renderFinances();showToast('Movimiento financiero guardado.','success');}catch(e){console.error(e);showToast('No se pudo guardar el movimiento.','error');}}
-        async function deleteFinance(id){if(!isAdmin()||!db||!currentUser)return;const x=financeRecords.find(v=>v.id===id);if(!x)return;const ctx=getActiveChurchContext();if((x.churchId||normalizeChurchId(x.churchName||''))!==ctx.churchId){showToast('Este movimiento pertenece a otra iglesia.','error');return;}openConfirmModal('Borrar movimiento','¿Deseas borrar este movimiento financiero?',async()=>{try{await deleteDoc(doc(db,'artifacts',appId,'public','data','ja_finances',id));financeRecords=financeRecords.filter(v=>v.id!==id);renderFinances();showToast('Movimiento borrado.','success');}catch(e){console.error(e);showToast('No se pudo borrar el movimiento.','error');}});}
+        async function saveFinance(event){event.preventDefault();if(!isAdmin()||!db||!currentUser)return;const ctx=getActiveChurchContext(),id=document.getElementById('finance-id').value.trim()||`fin_${Date.now()}`,existing=financeRecords.find(x=>x.id===id);if(existing&&(existing.churchId||normalizeChurchId(existing.churchName||''))!==ctx.churchId){showToast('Este movimiento pertenece a otra iglesia.','error');return;}const data={id,type:document.getElementById('finance-type').value,concept:document.getElementById('finance-concept').value.trim(),date:document.getElementById('finance-date').value,amount:Number(document.getElementById('finance-amount').value||0),responsible:document.getElementById('finance-responsible').value.trim(),category:document.getElementById('finance-category').value,notes:document.getElementById('finance-notes').value.trim(),churchId:ctx.churchId,churchName:ctx.churchName,updatedAt:new Date().toISOString(),createdAt:existing?.createdAt||new Date().toISOString()};try{await queueSetDoc(doc(db,'artifacts',appId,'public','data','ja_finances',id),data,{merge:true});const i=financeRecords.findIndex(x=>x.id===id);if(i>=0)financeRecords[i]=data;else financeRecords.push(data);cancelFinanceEdit();renderFinances();showToast('Movimiento financiero guardado.','success');}catch(e){console.error(e);showToast('No se pudo guardar el movimiento.','error');}}
+        async function deleteFinance(id){if(!isAdmin()||!db||!currentUser)return;const x=financeRecords.find(v=>v.id===id);if(!x)return;const ctx=getActiveChurchContext();if((x.churchId||normalizeChurchId(x.churchName||''))!==ctx.churchId){showToast('Este movimiento pertenece a otra iglesia.','error');return;}openConfirmModal('Borrar movimiento','¿Deseas borrar este movimiento financiero?',async()=>{try{await queueDeleteDoc(doc(db,'artifacts',appId,'public','data','ja_finances',id));financeRecords=financeRecords.filter(v=>v.id!==id);renderFinances();showToast('Movimiento borrado.','success');}catch(e){console.error(e);showToast('No se pudo borrar el movimiento.','error');}});}
         function exportFinancesToExcel(){const rows=getFilteredFinanceRecords(),ctx=getActiveChurchContext();downloadCsv(`finanzas_${normalizeChurchId(ctx.churchName)}.csv`,['Fecha','Tipo','Concepto','Categoría','Responsable','Valor','Observaciones','Iglesia'],rows.map(x=>[x.date||'',x.type||'',x.concept||'',x.category||'',x.responsible||'',Number(x.amount||0),x.notes||'',ctx.churchName]));}
         function printFinanceReport(){renderFinances();window.print();}
         function getFinancialReportRows(){const type=document.getElementById('finance-report-type')?.value||'',category=document.getElementById('finance-report-category')?.value||'',from=document.getElementById('finance-report-from')?.value||'',to=document.getElementById('finance-report-to')?.value||'';return financeRecords.filter(x=>(!type||x.type===type)&&(!category||x.category===category)&&(!from||String(x.date||'')>=from)&&(!to||String(x.date||'')<=to));}
@@ -7484,7 +7607,7 @@ input,select,textarea{font-size:16px;}
             const existing=financeBudgets.find(x=>Number(x.year)===year && x.category===category && (x.churchId||normalizeChurchId(x.churchName||''))===ctx.churchId);
             const id=existing?.id||`budget_${ctx.churchId}_${year}_${normalizeChurchId(category)}`;
             const data={id,year,category,amount,churchId:ctx.churchId,churchName:ctx.churchName,updatedAt:new Date().toISOString(),createdAt:existing?.createdAt||new Date().toISOString()};
-            try{await setDoc(doc(db,'artifacts',appId,'public','data','ja_finance_budgets',id),data,{merge:true});const i=financeBudgets.findIndex(x=>x.id===id);if(i>=0)financeBudgets[i]=data;else financeBudgets.push(data);document.getElementById('finance-budget-view-year').value=String(year);clearFinanceBudgetForm();renderFinanceBudget();showToast('Presupuesto guardado.','success');}catch(e){console.error(e);showToast('No se pudo guardar el presupuesto.','error');}
+            try{await queueSetDoc(doc(db,'artifacts',appId,'public','data','ja_finance_budgets',id),data,{merge:true});const i=financeBudgets.findIndex(x=>x.id===id);if(i>=0)financeBudgets[i]=data;else financeBudgets.push(data);document.getElementById('finance-budget-view-year').value=String(year);clearFinanceBudgetForm();renderFinanceBudget();showToast('Presupuesto guardado.','success');}catch(e){console.error(e);showToast('No se pudo guardar el presupuesto.','error');}
         }
         function editFinanceBudget(id){
             if(!isAdmin())return; const x=financeBudgets.find(v=>v.id===id); if(!x)return; const ctx=getActiveChurchContext(); if((x.churchId||normalizeChurchId(x.churchName||''))!==ctx.churchId)return;
@@ -7492,7 +7615,7 @@ input,select,textarea{font-size:16px;}
         }
         async function deleteFinanceBudget(id){
             if(!isAdmin()||!db||!currentUser)return; const x=financeBudgets.find(v=>v.id===id); if(!x)return; const ctx=getActiveChurchContext(); if((x.churchId||normalizeChurchId(x.churchName||''))!==ctx.churchId){showToast('Este presupuesto pertenece a otra iglesia.','error');return;}
-            openConfirmModal('Borrar presupuesto','¿Deseas borrar este presupuesto?',async()=>{try{await deleteDoc(doc(db,'artifacts',appId,'public','data','ja_finance_budgets',id));financeBudgets=financeBudgets.filter(v=>v.id!==id);renderFinanceBudget();showToast('Presupuesto borrado.','success');}catch(e){console.error(e);showToast('No se pudo borrar el presupuesto.','error');}});
+            openConfirmModal('Borrar presupuesto','¿Deseas borrar este presupuesto?',async()=>{try{await queueDeleteDoc(doc(db,'artifacts',appId,'public','data','ja_finance_budgets',id));financeBudgets=financeBudgets.filter(v=>v.id!==id);renderFinanceBudget();showToast('Presupuesto borrado.','success');}catch(e){console.error(e);showToast('No se pudo borrar el presupuesto.','error');}});
         }
         function exportFinanceBudgetToExcel(){
             const ctx=getActiveChurchContext(),year=getFinanceBudgetYear(),rows=financeBudgets.filter(x=>Number(x.year)===year && (x.churchId||normalizeChurchId(x.churchName||''))===ctx.churchId); if(!rows.length){showToast('No hay presupuestos para exportar en este año.','error');return;}
@@ -7826,7 +7949,7 @@ input,select,textarea{font-size:16px;}
 
         function renderProgramRegistration(){const sel=document.getElementById('program-registration-schedule'),body=document.getElementById('program-registration-body'),empty=document.getElementById('program-registration-empty'),church=document.getElementById('program-registration-church'),summary=document.getElementById('program-registration-summary');if(!sel||!body)return;const ctx=getActiveChurchContext();if(church)church.textContent=ctx.churchName;const schedules=[...savedSchedules].sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));if(!schedules.length){sel.innerHTML='<option value="">No hay programaciones</option>';body.innerHTML='';empty.classList.remove('hidden');empty.textContent='Primero cree una programación en el Generador.';return;}if(!selectedProgramRegistrationScheduleId||!schedules.some(x=>x.id===selectedProgramRegistrationScheduleId))selectedProgramRegistrationScheduleId=schedules[0].id;sel.innerHTML=schedules.map(x=>`<option value="${x.id}">${formatDateSpanish(x.date||'')} — ${x.type||''}${x.gp?' — '+x.gp:''}${x.title?' — '+x.title:''}</option>`).join('');sel.value=selectedProgramRegistrationScheduleId;const sch=schedules.find(x=>x.id===selectedProgramRegistrationScheduleId);if(summary)summary.textContent=`${sch.type||'Programa'} · ${formatDateSpanish(sch.date||'')}`;const ms=(members||[]).filter(isMemberInActiveChurch).sort((a,b)=>String(a.name||'').localeCompare(String(b.name||'')));if(!ms.length){body.innerHTML='';empty.classList.remove('hidden');empty.textContent='No hay miembros registrados en la iglesia activa.';return;}empty.classList.add('hidden');body.innerHTML=ms.map((m,i)=>{const r=programRegistrations.find(x=>x.scheduleId===sch.id&&x.memberId===m.id)||{};return `<tr class="border-b"><td class="px-4 py-3 text-xs">${i+1}</td><td class="px-4 py-3 text-sm font-bold">${m.name||''}</td><td class="px-4 py-3"><select ${isAdmin()?'':'disabled'} data-reg="attendance" data-member="${m.id}" class="px-2 py-2 border rounded-lg text-xs"><option ${(!r.attendance||r.attendance==='Pendiente')?'selected':''}>Pendiente</option><option ${r.attendance==='Presente'?'selected':''}>Presente</option><option ${r.attendance==='Ausente'?'selected':''}>Ausente</option><option ${r.attendance==='Justificado'?'selected':''}>Justificado</option></select></td><td class="px-4 py-3"><select ${isAdmin()?'':'disabled'} data-reg="participation" data-member="${m.id}" class="px-2 py-2 border rounded-lg text-xs"><option ${(!r.participation||r.participation==='No aplica')?'selected':''}>No aplica</option><option ${r.participation==='Participó'?'selected':''}>Participó</option><option ${r.participation==='No participó'?'selected':''}>No participó</option></select></td><td class="px-4 py-3"><input ${isAdmin()?'':'disabled'} data-reg="observation" data-member="${m.id}" value="${String(r.observation||'').replace(/"/g,'&quot;')}" class="px-2 py-2 border rounded-lg text-xs w-full"></td></tr>`}).join('');}
 function selectProgramRegistrationSchedule(id){selectedProgramRegistrationScheduleId=id||'';renderProgramRegistration();}
-async function saveProgramRegistration(){if(!isAdmin()||!selectedProgramRegistrationScheduleId)return;const sch=savedSchedules.find(x=>x.id===selectedProgramRegistrationScheduleId);if(!sch)return;const ctx=getActiveChurchContext();if((sch.churchId||normalizeChurchId(sch.churchName||''))!==ctx.churchId){showToast('La programación seleccionada pertenece a otra iglesia.','error');return;}const writes=[];document.querySelectorAll('#program-registration-body tr').forEach(row=>{const id=row.querySelector('[data-member]')?.dataset.member;if(!id)return;const get=f=>row.querySelector(`[data-reg="${f}"][data-member="${id}"]`);const data={id:`${sch.id}__${id}`,scheduleId:sch.id,memberId:id,memberName:(members.find(m=>m.id===id)||{}).name||'',attendance:get('attendance')?.value||'Pendiente',participation:get('participation')?.value||'No aplica',observation:get('observation')?.value||'',date:sch.date||'',type:sch.type||'',churchId:ctx.churchId,churchName:ctx.churchName,updatedAt:new Date().toISOString()};const i=programRegistrations.findIndex(x=>x.id===data.id);if(i>=0)programRegistrations[i]=data;else programRegistrations.push(data);writes.push(setDoc(doc(db,'artifacts',appId,'public','data','ja_program_registrations',data.id),data));});try{await Promise.all(writes);showToast('Registro guardado correctamente.','success');renderProgramRegistration();}catch(e){console.error(e);showToast('No se pudo guardar el registro.','error');}}
+async function saveProgramRegistration(){if(!isAdmin()||!selectedProgramRegistrationScheduleId)return;const sch=savedSchedules.find(x=>x.id===selectedProgramRegistrationScheduleId);if(!sch)return;const ctx=getActiveChurchContext();if((sch.churchId||normalizeChurchId(sch.churchName||''))!==ctx.churchId){showToast('La programación seleccionada pertenece a otra iglesia.','error');return;}const writes=[];document.querySelectorAll('#program-registration-body tr').forEach(row=>{const id=row.querySelector('[data-member]')?.dataset.member;if(!id)return;const get=f=>row.querySelector(`[data-reg="${f}"][data-member="${id}"]`);const data={id:`${sch.id}__${id}`,scheduleId:sch.id,memberId:id,memberName:(members.find(m=>m.id===id)||{}).name||'',attendance:get('attendance')?.value||'Pendiente',participation:get('participation')?.value||'No aplica',observation:get('observation')?.value||'',date:sch.date||'',type:sch.type||'',churchId:ctx.churchId,churchName:ctx.churchName,updatedAt:new Date().toISOString()};const i=programRegistrations.findIndex(x=>x.id===data.id);if(i>=0)programRegistrations[i]=data;else programRegistrations.push(data);writes.push(queueSetDoc(doc(db,'artifacts',appId,'public','data','ja_program_registrations',data.id),data));});try{await Promise.all(writes);showToast('Registro guardado correctamente.','success');renderProgramRegistration();}catch(e){console.error(e);showToast('No se pudo guardar el registro.','error');}}
 function exportProgramRegistrationToExcel(){const sch=savedSchedules.find(x=>x.id===selectedProgramRegistrationScheduleId);if(!sch){showToast('Seleccione un programa.','error');return;}const rows=(members||[]).filter(isMemberInActiveChurch).map(m=>{const r=programRegistrations.find(x=>x.scheduleId===sch.id&&x.memberId===m.id)||{};return[m.name||'',r.attendance||'Pendiente',r.participation||'No aplica',r.observation||''];});downloadCsv(`registro_programa_${sch.date||'fecha'}.csv`,['Miembro','Asistencia','Participación','Observación'],rows);}
 function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===selectedProgramRegistrationScheduleId);if(!sch){showToast('Seleccione un programa.','error');return;}window.print();}
 
@@ -8052,6 +8175,8 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
         window.enableAutomaticReminders = enableAutomaticReminders;
         window.runAutomaticReminders = runAutomaticReminders;
         window.updateAutomaticReminderStatus = updateAutomaticReminderStatus;
+        window.updateOfflineConnectivityStatus = updateOfflineConnectivityStatus;
+        window.checkOfflinePendingWrites = checkOfflinePendingWrites;
 </script>
 
 <script id="peniel-auto-reminder-cycle">
