@@ -2424,7 +2424,7 @@ input,select,textarea{font-size:16px;}
 <!-- ========================================================== -->
 <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, setPersistence, inMemoryPersistence } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc as firestoreSetDoc, getDocs, onSnapshot, collection, deleteDoc as firestoreDeleteDoc, writeBatch as firestoreWriteBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
@@ -2799,17 +2799,10 @@ input,select,textarea{font-size:16px;}
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
 
-                // Seguridad: no conservar la sesión de Firebase entre aperturas.
-                // Se usa memoria para que cerrar/recargar Peniel Next obligue a
-                // volver a introducir correo y contraseña, haya o no internet.
-                // La autenticación nueva sí requiere conexión con Firebase; no se
-                // guarda ninguna contraseña localmente.
-                await setPersistence(auth, inMemoryPersistence);
-                try {
-                    await signOut(auth);
-                } catch (authResetError) {
-                    console.warn('No se pudo limpiar una sesión anterior:', authResetError);
-                }
+                // Mantener la sesión de Firebase entre aperturas para que el usuario
+                // no tenga que volver a autenticarse cada vez que recarga la aplicación.
+                // Firebase administra la persistencia de credenciales de forma segura;
+                // la contraseña no se guarda en el código de Peniel Next.
 
                 try {
                     db = initializeFirestore(app, {
@@ -2829,8 +2822,8 @@ input,select,textarea{font-size:16px;}
                 updateOfflineConnectivityStatus();
 
                 // El rol se determina exclusivamente por el UID real de Firebase.
-                // Como la persistencia es en memoria, al abrir/recargar la aplicación
-                // el estado vuelve a ser no autenticado y se muestra el login.
+                // La sesión persistente permite que el usuario continúe autenticado
+                // después de recargar o volver a abrir Peniel Next.
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
                 const VIEWER_UID = 'kNRbaEPzJBXaHCUISeOf40lQR3D2';
                 onAuthStateChanged(auth, (user) => {
@@ -8030,6 +8023,14 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
             renderGeneralAttendanceReport,
             clearGeneralAttendanceReportFilters,
             printGeneralAttendanceReport,
+            renderNotifications,
+            toggleNotificationRead,
+            markAllNotificationsRead,
+            clearNotificationHistory,
+            openNotificationAction,
+            enableAutomaticReminders,
+            runAutomaticReminders,
+            updateAutomaticReminderStatus,
             renderActivitiesAttendancePanel,
             refreshActivityMembersDatalist,
             setupActivityMemberSuggestions,
@@ -8167,16 +8168,6 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
   else initSidebarScroll();
 })();
 
-        window.renderNotifications = renderNotifications;
-        window.markAllNotificationsRead = markAllNotificationsRead;
-        window.clearNotificationHistory = clearNotificationHistory;
-        window.toggleNotificationRead = toggleNotificationRead;
-        window.openNotificationAction = openNotificationAction;
-        window.enableAutomaticReminders = enableAutomaticReminders;
-        window.runAutomaticReminders = runAutomaticReminders;
-        window.updateAutomaticReminderStatus = updateAutomaticReminderStatus;
-        window.updateOfflineConnectivityStatus = updateOfflineConnectivityStatus;
-        window.checkOfflinePendingWrites = checkOfflinePendingWrites;
 </script>
 
 <script id="peniel-auto-reminder-cycle">
