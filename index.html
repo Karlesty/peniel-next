@@ -201,6 +201,33 @@ input,select,textarea{font-size:16px;}
 </div>
 </div>
 </div>
+<!-- Modal de cambio obligatorio de contraseña -->
+<div class="fixed inset-0 z-[90] bg-slate-950/90 backdrop-blur-sm hidden items-center justify-center p-4" id="force-password-modal">
+  <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl p-6 sm:p-8 text-slate-800">
+    <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-xl mx-auto mb-4">
+      <i class="fas fa-key"></i>
+    </div>
+    <div class="text-center mb-6">
+      <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">Crea tu nueva contraseña</h2>
+      <p class="text-sm text-slate-500 mt-2">Por seguridad, esta contraseña temporal debe cambiarse antes de continuar usando Peniel Next.</p>
+    </div>
+    <form class="space-y-4" id="force-password-form" onsubmit="changeTemporaryPassword(event)">
+      <div>
+        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Nueva contraseña</label>
+        <input autocomplete="new-password" class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-400" id="new-password-input" minlength="8" placeholder="Mínimo 8 caracteres" required type="password"/>
+      </div>
+      <div>
+        <label class="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Confirmar contraseña</label>
+        <input autocomplete="new-password" class="w-full px-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-sm font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-400" id="confirm-password-input" minlength="8" placeholder="Repite tu nueva contraseña" required type="password"/>
+      </div>
+      <p class="text-xs text-slate-500">Usa una contraseña personal que no compartas con otras personas.</p>
+      <p class="hidden text-xs text-red-600 font-semibold text-center" id="force-password-error"></p>
+      <button class="w-full py-3.5 px-5 bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-600 hover:to-orange-700 text-slate-950 font-extrabold text-sm rounded-2xl shadow-lg transition-all cursor-pointer flex items-center justify-center gap-2" id="force-password-submit" type="submit">
+        <i class="fas fa-shield-halved"></i><span>Guardar nueva contraseña</span>
+      </button>
+    </form>
+  </div>
+</div>
 <!-- Contenedor Principal de la App -->
 <div class="min-h-screen flex flex-col lg:flex-row hidden" id="app-shell">
 <!-- Barra Superior Móvil -->
@@ -2373,7 +2400,7 @@ input,select,textarea{font-size:16px;}
 <!-- ========================================================== -->
 <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc as firestoreSetDoc, getDoc, getDocs, onSnapshot, collection, query, where, deleteDoc as firestoreDeleteDoc, writeBatch as firestoreWriteBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
@@ -2827,6 +2854,7 @@ input,select,textarea{font-size:16px;}
                         sessionStorage.removeItem('ja_session_role');
                     }
                     applyRolePermissionsUI();
+                    if (currentUserRole === 'churchAdmin') await enforcePasswordChangeIfNeeded();
                     updateOfflineConnectivityStatus();
                 });
             } catch (err) {
@@ -3176,6 +3204,7 @@ input,select,textarea{font-size:16px;}
                     role: data.role === 'churchAdmin' ? 'churchAdmin' : '',
                     churchId: String(data.churchId || '').trim(),
                     churchName: String(data.churchName || '').trim(),
+                    mustChangePassword: data.mustChangePassword === true,
                     email
                 };
             }
@@ -3304,6 +3333,7 @@ input,select,textarea{font-size:16px;}
                 sessionStorage.setItem('ja_session_role', currentUserRole);
                 document.getElementById('admin-password-input').value = '';
                 applyRolePermissionsUI();
+                await enforcePasswordChangeIfNeeded();
                 // Cargar las actividades después de autenticar al administrador.
                 await loadActivitiesFromCloud();
                 showToast('Acceso concedido como Administrador.', 'success');
@@ -3325,11 +3355,87 @@ input,select,textarea{font-size:16px;}
             }
         };
 
+        async function enforcePasswordChangeIfNeeded() {
+            const modal = document.getElementById('force-password-modal');
+            if (!modal || !currentUser || !churchAccessProfile) return false;
+            const mustChange = churchAccessProfile.mustChangePassword === true;
+            if (!mustChange) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+                return false;
+            }
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('new-password-input')?.focus();
+            return true;
+        }
+
+        window.changeTemporaryPassword = async function(e) {
+            e.preventDefault();
+            const errorEl = document.getElementById('force-password-error');
+            const submit = document.getElementById('force-password-submit');
+            const newPassword = document.getElementById('new-password-input').value;
+            const confirmPassword = document.getElementById('confirm-password-input').value;
+            errorEl.classList.add('hidden');
+
+            if (newPassword.length < 8) {
+                errorEl.textContent = 'La nueva contraseña debe tener al menos 8 caracteres.';
+                errorEl.classList.remove('hidden');
+                return;
+            }
+            if (newPassword !== confirmPassword) {
+                errorEl.textContent = 'Las contraseñas no coinciden.';
+                errorEl.classList.remove('hidden');
+                return;
+            }
+            if (!currentUser) {
+                errorEl.textContent = 'La sesión no está disponible. Cierra sesión e inténtalo nuevamente.';
+                errorEl.classList.remove('hidden');
+                return;
+            }
+
+            submit.disabled = true;
+            submit.innerHTML = '<i class="fas fa-spinner fa-spin"></i><span>Guardando...</span>';
+            try {
+                await updatePassword(currentUser, newPassword);
+                if (cloudReady && db && currentUser.email) {
+                    const email = String(currentUser.email).trim().toLowerCase();
+                    const accessRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', email);
+                    await firestoreSetDoc(accessRef, { mustChangePassword: false }, { merge: true });
+                    churchAccessProfile.mustChangePassword = false;
+                }
+                document.getElementById('new-password-input').value = '';
+                document.getElementById('confirm-password-input').value = '';
+                document.getElementById('force-password-modal').classList.add('hidden');
+                document.getElementById('force-password-modal').classList.remove('flex');
+                showToast('Contraseña actualizada correctamente.', 'success');
+            } catch (err) {
+                console.error(err);
+                const code = err?.code || '';
+                if (code === 'auth/requires-recent-login') {
+                    errorEl.textContent = 'Por seguridad, Firebase requiere iniciar sesión nuevamente. Cierra sesión y vuelve a entrar con la contraseña temporal.';
+                } else if (code === 'auth/weak-password') {
+                    errorEl.textContent = 'La contraseña es demasiado débil. Usa al menos 8 caracteres.';
+                } else if (code === 'auth/network-request-failed') {
+                    errorEl.textContent = 'No hay conexión con Firebase. Conéctate a Internet para cambiar la contraseña.';
+                } else {
+                    errorEl.textContent = 'No se pudo cambiar la contraseña. Inténtalo nuevamente.';
+                }
+                errorEl.classList.remove('hidden');
+            } finally {
+                submit.disabled = false;
+                submit.innerHTML = '<i class="fas fa-shield-halved"></i><span>Guardar nueva contraseña</span>';
+            }
+        };
+
         window.switchAccount = async function() {
             try {
                 if (auth) await signOut(auth);
                 currentUser = null;
                 currentUserRole = null;
+                churchAccessProfile = null;
+                const passwordModal = document.getElementById('force-password-modal');
+                if (passwordModal) { passwordModal.classList.add('hidden'); passwordModal.classList.remove('flex'); }
                 sessionStorage.removeItem('ja_session_role');
                 applyRolePermissionsUI();
                 selectLoginRole('admin');
