@@ -2598,9 +2598,7 @@ input,select,textarea{font-size:16px;}
             tagline: 'La próxima generación con propósito.',
             logoDataUrl: ''
         };
-        // La sesión de acceso es deliberadamente solo en memoria: cada apertura/reinicio exige credenciales.
-        let currentUserRole = null; // 'admin' | 'viewer' | null
-        sessionStorage.removeItem('ja_session_role');
+        let currentUserRole = sessionStorage.getItem('ja_session_role') || null; // 'admin' | 'viewer' | null
         let manifestObjectUrl = null;
         let deferredInstallPrompt = null;
 
@@ -2798,12 +2796,6 @@ input,select,textarea{font-size:16px;}
                 };
                 const app = initializeApp(firebaseConfig);
                 auth = getAuth(app);
-
-                // Mantener la sesión de Firebase entre aperturas para que el usuario
-                // no tenga que volver a autenticarse cada vez que recarga la aplicación.
-                // Firebase administra la persistencia de credenciales de forma segura;
-                // la contraseña no se guarda en el código de Peniel Next.
-
                 try {
                     db = initializeFirestore(app, {
                         localCache: persistentLocalCache({
@@ -2815,17 +2807,26 @@ input,select,textarea{font-size:16px;}
                     db = getFirestore(app);
                 }
 
-                currentUser = null;
-                currentUserRole = null;
-                sessionStorage.removeItem('ja_session_role');
+                currentUser = auth.currentUser || null;
                 cloudReady = true;
                 updateOfflineConnectivityStatus();
 
-                // El rol se determina exclusivamente por el UID real de Firebase.
-                // La sesión persistente permite que el usuario continúe autenticado
-                // después de recargar o volver a abrir Peniel Next.
+                // El rol se determina por el UID real de Firebase, no por un valor del navegador.
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
                 const VIEWER_UID = 'kNRbaEPzJBXaHCUISeOf40lQR3D2';
+                if (currentUser && currentUser.uid === ADMIN_UID) {
+                    currentUserRole = 'admin';
+                    sessionStorage.setItem('ja_session_role', 'admin');
+                } else if (currentUser && currentUser.uid === VIEWER_UID) {
+                    currentUserRole = 'viewer';
+                    sessionStorage.setItem('ja_session_role', 'viewer');
+                } else {
+                    currentUserRole = null;
+                    sessionStorage.removeItem('ja_session_role');
+                }
+
+                // Firebase conserva la sesión localmente. Esto permite volver a abrir
+                // Peniel Next sin Internet y recuperar el último usuario autenticado.
                 onAuthStateChanged(auth, (user) => {
                     currentUser = user || null;
                     if (user && user.uid === ADMIN_UID) {
@@ -3516,9 +3517,32 @@ input,select,textarea{font-size:16px;}
         function openNotificationAction(id) {
             const item = notificationItems.find(n => n.id === id);
             if (!item) return;
-            const state = getNotificationReadState(); state[id] = true; saveNotificationReadState(state);
+            const state = getNotificationReadState();
+            state[id] = true;
+            saveNotificationReadState(state);
             renderNotifications();
-            if (item.action) { try { new Function(item.action)(); } catch (err) { console.error(err); } }
+
+            // Las notificaciones se ejecutan dentro de un <script type="module\>.
+            // No usar new Function() porque ese constructor no tiene acceso al
+            // ámbito léxico del módulo. Ejecutamos únicamente las acciones
+            // internas que genera buildNotifications().
+            if (!item.action) return;
+            try {
+                const action = String(item.action).trim();
+                let match = action.match(/^switchView\(\s*['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?\s*\)$/);
+                if (match) {
+                    switchView(match[1], match[2]);
+                    return;
+                }
+                match = action.match(/^viewActivityDetails\(\s*['"]([^'"]+)['"]\s*\)$/);
+                if (match) {
+                    viewActivityDetails(match[1]);
+                    return;
+                }
+                console.warn('Acción de notificación no reconocida:', action);
+            } catch (err) {
+                console.error('Error al abrir la acción de notificación:', err);
+            }
         }
 
         function refreshAllUI() {
@@ -7763,6 +7787,14 @@ input,select,textarea{font-size:16px;}
         // Exponer funciones al ámbito global window para eventos inline en HTML (necesario en type="module")
         window.quickAction = quickAction;
         window.openNotificationsFromHeader = openNotificationsFromHeader;
+        // Funciones del Centro de Notificaciones usadas por botones inline.
+        // Al estar el código dentro de type="module", deben exponerse
+        // explícitamente en window para que onclick="..." pueda invocarlas.
+        window.toggleNotificationRead = toggleNotificationRead;
+        window.markAllNotificationsRead = markAllNotificationsRead;
+        window.clearNotificationHistory = clearNotificationHistory;
+        window.openNotificationAction = openNotificationAction;
+        window.enableAutomaticReminders = enableAutomaticReminders;
         // Actualiza el estado visual automáticamente cada minuto.
         // No cambia el valor guardado en Firestore.
         setInterval(() => {
@@ -8023,14 +8055,6 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
             renderGeneralAttendanceReport,
             clearGeneralAttendanceReportFilters,
             printGeneralAttendanceReport,
-            renderNotifications,
-            toggleNotificationRead,
-            markAllNotificationsRead,
-            clearNotificationHistory,
-            openNotificationAction,
-            enableAutomaticReminders,
-            runAutomaticReminders,
-            updateAutomaticReminderStatus,
             renderActivitiesAttendancePanel,
             refreshActivityMembersDatalist,
             setupActivityMemberSuggestions,
@@ -8168,6 +8192,16 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
   else initSidebarScroll();
 })();
 
+        window.renderNotifications = renderNotifications;
+        window.markAllNotificationsRead = markAllNotificationsRead;
+        window.clearNotificationHistory = clearNotificationHistory;
+        window.toggleNotificationRead = toggleNotificationRead;
+        window.openNotificationAction = openNotificationAction;
+        window.enableAutomaticReminders = enableAutomaticReminders;
+        window.runAutomaticReminders = runAutomaticReminders;
+        window.updateAutomaticReminderStatus = updateAutomaticReminderStatus;
+        window.updateOfflineConnectivityStatus = updateOfflineConnectivityStatus;
+        window.checkOfflinePendingWrites = checkOfflinePendingWrites;
 </script>
 
 <script id="peniel-auto-reminder-cycle">

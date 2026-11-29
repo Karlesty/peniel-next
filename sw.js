@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peniel-next-v31-credenciales-offline';
+const CACHE_NAME = 'peniel-next-v31-offline';
 const APP_SHELL = [
   './',
   './index.html',
