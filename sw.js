@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peniel-next-v32-church-access';
+const CACHE_NAME = 'peniel-next-v33-password-access';
 const APP_SHELL = [
   './',
   './index.html',

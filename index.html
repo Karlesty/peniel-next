@@ -2804,6 +2804,7 @@ input,select,textarea{font-size:16px;}
                         currentUserRole = 'admin';
                         churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
                         sessionStorage.setItem('ja_session_role', 'admin');
+                        await ensureChurchAdminProfiles();
                     } else if (currentUser.uid === VIEWER_UID) {
                         currentUserRole = 'viewer';
                         sessionStorage.setItem('ja_session_role', 'viewer');
@@ -2830,6 +2831,7 @@ input,select,textarea{font-size:16px;}
                         currentUserRole = 'admin';
                         churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
                         sessionStorage.setItem('ja_session_role', 'admin');
+                        await ensureChurchAdminProfiles();
                     } else if (user && user.uid === VIEWER_UID) {
                         currentUserRole = 'viewer';
                         sessionStorage.setItem('ja_session_role', 'viewer');
@@ -3211,6 +3213,45 @@ input,select,textarea{font-size:16px;}
             return churchAccessProfile;
         }
 
+        // Cuentas administrativas iniciales por iglesia.
+        // Solo el Administrador General puede crear estas vinculaciones en Firestore.
+        const CHURCH_ADMIN_ACCOUNTS = [
+            { email: 'admin@nuevasion.com', churchName: 'Nueva Sion' },
+            { email: 'admin@emmanuel.com', churchName: 'Emmanuel' },
+            { email: 'admin@renacer.com', churchName: 'Renacer' },
+            { email: 'admin@nuevaluz.com', churchName: 'Nueva Luz' },
+            { email: 'admin@canaan.com', churchName: 'Canaán' },
+            { email: 'admin@lavoz.com', churchName: 'La Voz' },
+            { email: 'admin@alfaomega.com', churchName: 'Alfa y omega' }
+        ];
+
+        async function ensureChurchAdminProfiles() {
+            if (!cloudReady || !db || !currentUser) return;
+            const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
+            if (currentUser.uid !== ADMIN_UID) return;
+
+            for (const account of CHURCH_ADMIN_ACCOUNTS) {
+                const email = account.email.toLowerCase();
+                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', email);
+                try {
+                    const snap = await getDoc(ref);
+                    if (!snap.exists()) {
+                        await firestoreSetDoc(ref, {
+                            email,
+                            role: 'churchAdmin',
+                            churchId: normalizeChurchId(account.churchName),
+                            churchName: account.churchName,
+                            mustChangePassword: true,
+                            createdAt: new Date().toISOString(),
+                            updatedAt: new Date().toISOString()
+                        });
+                    }
+                } catch (error) {
+                    console.warn('No se pudo preparar la cuenta administrativa de', account.churchName, error);
+                }
+            }
+        }
+
         function getChurchScopedCollection(collectionName) {
             const ref = collection(db, 'artifacts', appId, 'public', 'data', collectionName);
             if (isChurchAdmin()) {
@@ -3321,6 +3362,7 @@ input,select,textarea{font-size:16px;}
                 await loadChurchAccessProfile();
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
                 if (currentUser.uid === ADMIN_UID) {
+                    await ensureChurchAdminProfiles();
                     currentUserRole = 'admin';
                     churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias', email: currentUser.email || '' };
                 } else if (churchAccessProfile?.role === 'churchAdmin' && churchAccessProfile.churchId) {
