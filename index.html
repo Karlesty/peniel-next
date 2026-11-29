@@ -219,7 +219,6 @@ input,select,textarea{font-size:16px;}
 </div>
 </div>
 <div class="flex items-center gap-2">
-<button class="relative p-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 focus:outline-none" onclick="openNotificationsFromHeader()" title="Notificaciones" aria-label="Notificaciones"><i class="fas fa-bell text-sm"></i><span id="mobile-header-notifications-badge" class="hidden absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black items-center justify-center">0</span></button>
 <button class="p-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 focus:outline-none" onclick="openInstallGuideModal()" title="Instalar App">
 <i class="fas fa-download text-sm"></i>
 </button>
@@ -258,7 +257,7 @@ input,select,textarea{font-size:16px;}
 <div class="app-brand-logo-box w-11 h-11 rounded-2xl bg-[#1A367E] flex items-center justify-center text-white font-black text-xl shadow-lg overflow-hidden shrink-0 border border-cyan-400/20">
 </div>
 <div class="min-w-0">
-<div class="flex items-center gap-2 min-w-0"><h2 class="app-brand-title text-white font-bold text-lg tracking-tight truncate">Peniel Next</h2><button type="button" onclick="openNotificationsFromHeader()" class="relative shrink-0 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 flex items-center justify-center" title="Notificaciones" aria-label="Abrir notificaciones"><i class="fas fa-bell text-sm"></i><span id="header-notifications-badge" class="hidden absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[9px] font-black items-center justify-center">0</span></button></div>
+<div class="flex items-center gap-2 min-w-0"><h2 class="app-brand-title text-white font-bold text-lg tracking-tight truncate">Peniel Next</h2></div>
 <span class="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium" id="sidebar-sync-indicator">
 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                                 Nube Sincronizada
@@ -318,13 +317,6 @@ input,select,textarea{font-size:16px;}
 <button class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white transition-all" data-view="reports">
 <i class="fas fa-chart-column w-5 text-center"></i>
 <span>Reportes</span>
-</button>
-<button class="nav-btn w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white transition-all" data-view="notifications">
-<div class="flex items-center gap-3.5">
-<i class="fas fa-bell w-5 text-center"></i>
-<span>Notificaciones</span>
-</div>
-<span id="sidebar-notifications-badge" class="hidden min-w-5 h-5 px-1.5 rounded-full bg-red-500 text-white text-[10px] font-black items-center justify-center">0</span>
 </button>
 <button class="nav-btn w-full flex items-center gap-3.5 px-4 py-3 rounded-xl text-sm font-medium text-slate-300 hover:bg-slate-800/80 hover:text-white transition-all" data-view="help-center"><i class="fas fa-circle-question w-5 text-center"></i><span>Centro de Ayuda</span></button>
 <div class="pt-4 pb-1">
@@ -500,23 +492,6 @@ input,select,textarea{font-size:16px;}
     </button>
   </div>
 </div>
-
-<!-- Alertas y recordatorios -->
-<div class="bg-white p-5 sm:p-6 rounded-2xl shadow-xs border border-slate-200/80">
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
-    <div>
-      <div class="flex items-center gap-2">
-        <span class="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center"><i class="fas fa-bell"></i></span>
-        <h2 class="font-extrabold text-slate-900 text-lg">Alertas y recordatorios</h2>
-      </div>
-      <p class="text-xs text-slate-500 mt-1">Avisos importantes de <span id="dashboard-alerts-church">la iglesia activa</span>.</p>
-    </div>
-    <span id="dashboard-alerts-count" class="inline-flex items-center justify-center text-[10px] font-black uppercase tracking-wider text-amber-700 bg-amber-50 px-2.5 py-1.5 rounded-lg">0 alertas</span>
-  </div>
-  <div id="dashboard-alerts-list" class="space-y-2.5"></div>
-</div>
-
-<!-- Tarjetas de Métricas (KPIs) -->
 <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-6">
 <!-- Total Miembros -->
 <div onclick="switchView('members')" title="Abrir Base de Datos de Miembros" role="button" tabindex="0" onkeydown="if(event.key==='Enter'||event.key===' '){switchView('members')}" class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80 flex items-center gap-4 cursor-pointer hover:border-blue-300 hover:shadow-md transition-all focus:outline-none focus:ring-2 focus:ring-blue-400">
@@ -695,7 +670,7 @@ input,select,textarea{font-size:16px;}
 <!-- VISTA: DISTRITO E IGLESIAS                    -->
 <!-- ========================================== -->
 <section class="view-section hidden space-y-6 fade-in" id="view-help-center">
-<div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">Centro de Ayuda</h1><p class="text-slate-500 text-sm mt-1">Guía rápida para utilizar Peniel Next y trabajar correctamente con la iglesia activa.</p></div><button type="button" onclick="switchView('notifications')" class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-50 text-amber-800 border border-amber-200 text-sm font-bold hover:bg-amber-100"><i class="fas fa-bell"></i> Ver notificaciones</button></div></div>
+<div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80"><div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4"><div><h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">Centro de Ayuda</h1><p class="text-slate-500 text-sm mt-1">Guía rápida para utilizar Peniel Next y trabajar correctamente con la iglesia activa.</p></div></div></div>
 <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs"><div class="w-10 h-10 rounded-xl bg-blue-50 text-blue-700 flex items-center justify-center mb-3"><i class="fas fa-church"></i></div><h2 class="font-extrabold text-slate-900">1. Iglesia activa</h2><p class="text-sm text-slate-500 mt-2">Selecciona la iglesia en la barra superior. La información mostrada corresponde a esa iglesia.</p></div>
 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs"><div class="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center mb-3"><i class="fas fa-users"></i></div><h2 class="font-extrabold text-slate-900">2. Miembros</h2><p class="text-sm text-slate-500 mt-2">Registra y actualiza las personas de la iglesia activa con sus documentos y datos correspondientes.</p></div>
@@ -705,42 +680,6 @@ input,select,textarea{font-size:16px;}
 <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-xs"><div class="w-10 h-10 rounded-xl bg-cyan-50 text-cyan-700 flex items-center justify-center mb-3"><i class="fas fa-database"></i></div><h2 class="font-extrabold text-slate-900">6. Respaldo y restauración</h2><p class="text-sm text-slate-500 mt-2">En Configuración puedes descargar respaldos y, como administrador, restaurarlos de forma controlada.</p></div>
 </div>
 <div class="bg-slate-900 text-white p-6 rounded-2xl shadow-sm"><div class="flex items-start gap-3"><div class="w-10 h-10 rounded-xl bg-white/10 text-cyan-300 flex items-center justify-center shrink-0"><i class="fas fa-shield-halved"></i></div><div><h2 class="font-extrabold">Seguridad</h2><p class="text-sm text-slate-300 mt-1">El administrador puede modificar datos. El modo consulta permite visualizar la información sin modificarla. El acceso se controla mediante Firebase Authentication.</p></div></div></div>
-</section>
-<section class="view-section hidden space-y-6 fade-in" id="view-notifications">
-<div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80">
-  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-    <div>
-      
-      <h1 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-2">Centro de Notificaciones</h1>
-      <p class="text-slate-500 text-sm mt-1">Consulta avisos importantes de la iglesia activa y accede directamente al módulo relacionado.</p>
-    </div>
-    <div class="flex flex-wrap gap-2">
-      <button type="button" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700" onclick="markAllNotificationsRead()"><i class="fas fa-check-double"></i> Marcar todas como leídas</button>
-      <button type="button" class="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-bold text-red-700" onclick="clearNotificationHistory()"><i class="fas fa-broom"></i> Limpiar historial</button>
-    </div>
-  </div>
-</div>
-<div class="bg-white p-5 rounded-2xl shadow-xs border border-amber-200/80">
-  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-    <div class="flex items-start gap-3">
-      <span class="w-10 h-10 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center shrink-0"><i class="fas fa-bell"></i></span>
-      <div>
-        <h2 class="font-extrabold text-slate-900">Recordatorios automáticos</h2>
-        <p class="text-xs text-slate-500 mt-1">Recibe avisos en este dispositivo cuando haya actividades próximas o tareas pendientes.</p>
-        <p id="auto-reminders-status" class="text-[11px] font-semibold text-slate-500 mt-2">Estado: no activados</p>
-      </div>
-    </div>
-    <button type="button" id="auto-reminders-button" onclick="enableAutomaticReminders()" class="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm"><i class="fas fa-bell"></i> Activar recordatorios</button>
-  </div>
-</div>
-<div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
-  <div class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80"><p class="text-xs font-bold text-slate-500 uppercase">Total</p><p id="notifications-total" class="text-2xl font-black text-slate-900 mt-1">0</p></div>
-  <div class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80"><p class="text-xs font-bold text-slate-500 uppercase">No leídas</p><p id="notifications-unread" class="text-2xl font-black text-red-600 mt-1">0</p></div>
-  <div class="bg-white p-5 rounded-2xl shadow-xs border border-slate-200/80"><p class="text-xs font-bold text-slate-500 uppercase">Iglesia activa</p><p id="notifications-church" class="text-lg font-black text-blue-700 mt-1 truncate">Peniel</p></div>
-</div>
-<div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80">
-  <div id="notifications-list" class="space-y-3"></div>
-</div>
 </section>
 
 <section class="view-section hidden space-y-6 fade-in" id="view-admin-settings">
@@ -2546,7 +2485,6 @@ input,select,textarea{font-size:16px;}
 
         // Por seguridad, esta etapa solo establece el contexto activo; no altera todavía los registros existentes.
         let activeChurch = sessionStorage.getItem('ja_active_church') || 'Peniel';
-        let notificationItems = [];
 
 
         // Cambios de cargos pendientes: solo se guardan en Firebase al pulsar Guardar.
@@ -3296,257 +3234,7 @@ input,select,textarea{font-size:16px;}
         }
 
         // ==========================================
-        // ==========================================
-        function getNotificationStorageKey() {
-            return `peniel_next_notifications_${getActiveChurchContext().churchId}`;
-        }
-
-        function getNotificationReadState() {
-            try { return JSON.parse(localStorage.getItem(getNotificationStorageKey()) || '{}') || {}; }
-            catch (_) { return {}; }
-        }
-
-        function saveNotificationReadState(state) {
-            try { localStorage.setItem(getNotificationStorageKey(), JSON.stringify(state || {})); } catch (_) {}
-        }
-
-        function buildNotifications() {
-            const ctx = getActiveChurchContext();
-            const today = new Date();
-            const todayKey = today.toISOString().slice(0,10);
-            const notifications = [];
-            const churchActivities = (activities || []).filter(a => (a.churchId || normalizeChurchId(a.churchName || '')) === ctx.churchId);
-            const churchSchedules = (savedSchedules || []).filter(s => (s.churchId || normalizeChurchId(s.churchName || '')) === ctx.churchId);
-            const churchFinances = (financeRecords || []).filter(x => (x.churchId || normalizeChurchId(x.churchName || '')) === ctx.churchId);
-            const add = (item) => notifications.push({ ...item, id: String(item.id), churchId: ctx.churchId });
-
-            churchActivities.forEach(a => {
-                if (!a.startDate || getEffectiveActivityStatus(a) === 'Cancelada') return;
-                const diff = Math.ceil((new Date(`${a.startDate}T00:00:00`) - new Date(`${todayKey}T00:00:00`)) / 86400000);
-                if (diff >= 0 && diff <= 7) {
-                    add({
-                        id: `activity-${a.id}-${a.startDate}`,
-                        level: diff <= 1 ? 'warning' : 'info', icon: 'fa-calendar-day',
-                        title: diff === 0 ? 'Actividad para hoy' : `Actividad próxima: ${a.name || a.type || 'Actividad JA'}`,
-                        text: diff === 0 ? `${a.name || a.type || 'Actividad JA'} está programada para hoy.` : `Está programada para el ${formatActivityDate(a.startDate)}${a.startTime ? ` a las ${a.startTime}` : ''}.`,
-                        action: `viewActivityDetails('${String(a.id).replace(/'/g,"\\'")}')`,
-                        timestamp: `${a.startDate} ${a.startTime || '00:00'}`
-                    });
-                }
-
-                if (a.startDate <= todayKey && getEffectiveActivityStatus(a) !== 'Cancelada') {
-                    const stats = getActivityAttendanceStats(a);
-                    if (stats.total === 0) {
-                        add({ id:`attendance-${a.id}`, level:'warning', icon:'fa-clipboard-question', title:'Asistencia pendiente', text:`No hay asistencia registrada para ${a.name || a.type || 'esta actividad'}.`, action:"switchView('attendance-history')", timestamp:a.startDate });
-                    } else if (stats.pending > 0) {
-                        add({ id:`attendance-pending-${a.id}`, level:'info', icon:'fa-user-clock', title:'Asistencia incompleta', text:`Hay ${stats.pending} participante${stats.pending===1?'':'s'} pendiente${stats.pending===1?'':'s'} por marcar en ${a.name || a.type || 'la actividad'}.`, action:"switchView('attendance-history')", timestamp:a.startDate });
-                    }
-                }
-            });
-
-            const upcomingSchedules = churchSchedules.filter(s => s.date && s.date >= todayKey);
-            if (!upcomingSchedules.length) {
-                add({ id:'schedule-missing', level:'info', icon:'fa-calendar-plus', title:'Programación pendiente', text:'No hay una programación próxima registrada para la iglesia activa.', action:"switchView('scheduler')", timestamp:todayKey });
-            }
-
-            const income = churchFinances.filter(x=>x.type==='Ingreso').reduce((s,x)=>s+Number(x.amount||0),0);
-            const expense = churchFinances.filter(x=>x.type==='Gasto').reduce((s,x)=>s+Number(x.amount||0),0);
-            const budgetTotal = (financeBudgets || []).filter(b => (b.churchId || normalizeChurchId(b.churchName || '')) === ctx.churchId).reduce((s,b)=>s+Number(b.amount || b.total || b.budget || 0),0);
-            if (budgetTotal && expense > budgetTotal) {
-                add({ id:'budget-exceeded', level:'danger', icon:'fa-triangle-exclamation', title:'Presupuesto excedido', text:`Los gastos superan el presupuesto en ${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(expense-budgetTotal)}.`, action:"switchView('finances')", timestamp:todayKey });
-            } else if (budgetTotal && expense / budgetTotal >= 0.8) {
-                add({ id:'budget-near-limit', level:'warning', icon:'fa-chart-pie', title:'Presupuesto próximo a agotarse', text:`La ejecución del presupuesto está en ${Math.round((expense/budgetTotal)*100)}%.`, action:"switchView('finances')", timestamp:todayKey });
-            }
-
-            if (!churchActivities.length && !churchSchedules.length && !churchFinances.length) {
-                add({ id:'getting-started', level:'info', icon:'fa-circle-info', title:'Comienza a registrar información', text:'La iglesia activa todavía no tiene actividades, programaciones o movimientos financieros.', action:"switchView('dashboard')", timestamp:todayKey });
-            }
-
-            const priority = {danger:0, warning:1, info:2};
-            return notifications.sort((a,b) => (priority[a.level] ?? 3) - (priority[b.level] ?? 3) || String(a.timestamp||'').localeCompare(String(b.timestamp||''))).slice(0,30);
-        }
-
-        function getAutoReminderStorageKey() {
-            const ctx = getActiveChurchContext();
-            return `peniel_next_auto_reminders_${ctx.churchId}`;
-        }
-
-        function getAutoReminderState() {
-            try { return JSON.parse(localStorage.getItem(getAutoReminderStorageKey()) || '{}'); } catch (_) { return {}; }
-        }
-
-        function saveAutoReminderState(state) {
-            try { localStorage.setItem(getAutoReminderStorageKey(), JSON.stringify(state || {})); } catch (_) {}
-        }
-
-        function updateAutomaticReminderStatus() {
-            const status = document.getElementById('auto-reminders-status');
-            const button = document.getElementById('auto-reminders-button');
-            if (!status || !button) return;
-            if (!('Notification' in window)) {
-                status.textContent = 'Estado: este navegador no admite notificaciones del dispositivo.';
-                button.disabled = true;
-                button.classList.add('opacity-50','cursor-not-allowed');
-                return;
-            }
-            if (Notification.permission === 'granted') {
-                status.textContent = 'Estado: activos en este dispositivo.';
-                status.className = 'text-[11px] font-semibold text-emerald-600 mt-2';
-                button.innerHTML = '<i class="fas fa-check"></i> Recordatorios activos';
-                button.classList.remove('bg-amber-500','hover:bg-amber-600');
-                button.classList.add('bg-emerald-600','hover:bg-emerald-700');
-            } else if (Notification.permission === 'denied') {
-                status.textContent = 'Estado: bloqueados. Debes permitir notificaciones desde la configuración del navegador.';
-                status.className = 'text-[11px] font-semibold text-red-600 mt-2';
-                button.innerHTML = '<i class="fas fa-circle-info"></i> Revisar permisos';
-            } else {
-                status.textContent = 'Estado: no activados';
-            }
-        }
-
-        async function enableAutomaticReminders() {
-            if (!('Notification' in window)) { showToast('Este navegador no admite notificaciones.', 'error'); return; }
-            try {
-                const permission = await Notification.requestPermission();
-                updateAutomaticReminderStatus();
-                if (permission === 'granted') {
-                    showToast('Recordatorios automáticos activados en este dispositivo.', 'success');
-                    runAutomaticReminders(true);
-                } else if (permission === 'denied') {
-                    showToast('Las notificaciones fueron bloqueadas en este navegador.', 'error');
-                }
-            } catch (err) {
-                console.error('Error solicitando notificaciones:', err);
-                showToast('No fue posible activar los recordatorios.', 'error');
-            }
-        }
-
-        function sendAutomaticReminder(item, force=false) {
-            if (!('Notification' in window) || Notification.permission !== 'granted' || !item) return;
-            const state = getAutoReminderState();
-            const key = String(item.id || item.title || 'reminder');
-            const now = Date.now();
-            const last = Number(state[key] || 0);
-            if (!force && now - last < 12 * 60 * 60 * 1000) return;
-            try {
-                const notification = new Notification(item.title || 'Peniel Next', {
-                    body: item.text || 'Tienes un aviso pendiente en Peniel Next.',
-                    icon: './icon-192.png',
-                    badge: './icon-192.png',
-                    tag: `peniel-next-${key}`
-                });
-                notification.onclick = function() {
-                    window.focus();
-                    try { openNotificationAction(key); } catch (_) {}
-                    notification.close();
-                };
-                state[key] = now;
-                saveAutoReminderState(state);
-            } catch (err) { console.warn('No se pudo mostrar el recordatorio:', err); }
-        }
-
-        function runAutomaticReminders(force=false) {
-            if (!currentUser || !cloudReady) return;
-            if (!('Notification' in window) || Notification.permission !== 'granted') return;
-            try {
-                const items = buildNotifications();
-                items.filter(item => item.level === 'danger' || item.level === 'warning').slice(0, 5).forEach(item => sendAutomaticReminder(item, force));
-            } catch (err) { console.warn('Recordatorios automáticos:', err); }
-        }
-
-        function renderNotifications() {
-            const list = document.getElementById('notifications-list');
-            const totalEl = document.getElementById('notifications-total');
-            const unreadEl = document.getElementById('notifications-unread');
-            const churchEl = document.getElementById('notifications-church');
-            const badge = document.getElementById('sidebar-notifications-badge');
-            if (!list) return;
-            updateAutomaticReminderStatus();
-            const ctx = getActiveChurchContext();
-            const state = getNotificationReadState();
-            notificationItems = buildNotifications();
-            const unread = notificationItems.filter(n => !state[n.id]).length;
-            if (totalEl) totalEl.textContent = notificationItems.length;
-            if (unreadEl) unreadEl.textContent = unread;
-            if (churchEl) churchEl.textContent = ctx.churchName;
-            updateHeaderNotificationBadges(unread); if (badge) { badge.classList.toggle('inline-flex', unread > 0); }
-
-            if (!notificationItems.length) {
-                list.innerHTML = '<div class="text-center py-12 text-slate-400"><i class="fas fa-bell-slash text-3xl mb-3"></i><p class="font-bold text-slate-600">No hay notificaciones</p><p class="text-xs mt-1">La iglesia activa está al día.</p></div>';
-                return;
-            }
-            const styles = {
-                danger:{box:'border-red-200 bg-red-50/60',icon:'bg-red-100 text-red-700',title:'text-red-900'},
-                warning:{box:'border-amber-200 bg-amber-50/60',icon:'bg-amber-100 text-amber-700',title:'text-amber-900'},
-                info:{box:'border-blue-200 bg-blue-50/60',icon:'bg-blue-100 text-blue-700',title:'text-blue-900'}
-            };
-            list.innerHTML = notificationItems.map(n => {
-                const read = !!state[n.id]; const st = styles[n.level] || styles.info;
-                return `<div class="p-4 rounded-2xl border ${st.box} ${read ? 'opacity-65' : ''}">
-                    <div class="flex items-start gap-3">
-                      <span class="w-10 h-10 rounded-xl ${st.icon} flex items-center justify-center shrink-0"><i class="fas ${n.icon || 'fa-bell'}"></i></span>
-                      <div class="min-w-0 flex-1"><div class="flex items-center gap-2"><p class="text-sm font-extrabold ${st.title}">${escapeDashboardHtml(n.title)}</p>${!read ? '<span class="w-2 h-2 rounded-full bg-red-500 shrink-0" title="No leída"></span>' : ''}</div><p class="text-xs text-slate-600 mt-1">${escapeDashboardHtml(n.text)}</p></div>
-                      <div class="flex flex-wrap gap-2 justify-end shrink-0"><button type="button" class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-700 hover:text-blue-700" onclick="toggleNotificationRead('${String(n.id).replace(/'/g,"\\'")}')">${read ? 'Marcar no leída' : 'Marcar leída'}</button>${n.action ? `<button type="button" class="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold hover:bg-blue-700" onclick="openNotificationAction('${String(n.id).replace(/'/g,"\\'")}')">Ver</button>` : ''}</div>
-                    </div>
-                </div>`;
-            }).join('');
-            runAutomaticReminders(false);
-        }
-
-        function toggleNotificationRead(id) {
-            const state = getNotificationReadState();
-            state[id] = !state[id];
-            saveNotificationReadState(state);
-            renderNotifications();
-        }
-
-        function markAllNotificationsRead() {
-            const state = getNotificationReadState();
-            notificationItems.forEach(n => state[n.id] = true);
-            saveNotificationReadState(state);
-            renderNotifications();
-            showToast('Todas las notificaciones fueron marcadas como leídas.', 'success');
-        }
-
-        function clearNotificationHistory() {
-            try { localStorage.removeItem(getNotificationStorageKey()); } catch (_) {}
-            renderNotifications();
-            showToast('Historial de lectura limpiado.', 'success');
-        }
-
-        function openNotificationAction(id) {
-            const item = notificationItems.find(n => n.id === id);
-            if (!item) return;
-            const state = getNotificationReadState();
-            state[id] = true;
-            saveNotificationReadState(state);
-            renderNotifications();
-
-            // Las notificaciones se ejecutan dentro de un <script type="module\>.
-            // No usar new Function() porque ese constructor no tiene acceso al
-            // ámbito léxico del módulo. Ejecutamos únicamente las acciones
-            // internas que genera buildNotifications().
-            if (!item.action) return;
-            try {
-                const action = String(item.action).trim();
-                let match = action.match(/^switchView\(\s*['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?\s*\)$/);
-                if (match) {
-                    switchView(match[1], match[2]);
-                    return;
-                }
-                match = action.match(/^viewActivityDetails\(\s*['"]([^'"]+)['"]\s*\)$/);
-                if (match) {
-                    viewActivityDetails(match[1]);
-                    return;
-                }
-                console.warn('Acción de notificación no reconocida:', action);
-            } catch (err) {
-                console.error('Error al abrir la acción de notificación:', err);
-            }
-        }
-
         function refreshAllUI() {
-            if (typeof updateHeaderNotificationBadges === 'function' && typeof getNotificationReadState === 'function') updateHeaderNotificationBadges((notificationItems || []).filter(n => !getNotificationReadState()[n.id]).length);
             updateSidebarBadges();
             updateGPFilterOptions();
             renderDashboard();
@@ -3554,7 +3242,6 @@ input,select,textarea{font-size:16px;}
             renderSavedSchedules();
             renderProgramRegistration();
             renderClubSection();
-            renderNotifications();
         }
 
         // ==========================================
@@ -4109,9 +3796,6 @@ input,select,textarea{font-size:16px;}
             }
         }
 
-        function openNotificationsFromHeader() { switchView('notifications'); if (window.innerWidth < 1024) { const sidebar=document.getElementById('sidebar'), overlay=document.getElementById('mobile-overlay'); if(sidebar){sidebar.classList.remove('translate-x-0');sidebar.classList.add('-translate-x-full');} if(overlay) overlay.classList.add('hidden'); } }
-        function updateHeaderNotificationBadges(unread) { ['header-notifications-badge','mobile-header-notifications-badge','sidebar-notifications-badge'].forEach(id=>{const el=document.getElementById(id);if(!el)return;el.textContent=String(unread||0);el.classList.toggle('hidden',!(unread>0));}); }
-
         // ==========================================================
         // BÚSQUEDA GLOBAL
         // ==========================================================
@@ -4310,9 +3994,6 @@ input,select,textarea{font-size:16px;}
             if (viewName === 'reports') {
                 renderReportsHub();
             }
-            if (viewName === 'notifications') {
-                renderNotifications();
-            }
             if (viewName === 'district-structure') {
                 loadDistrictStructure();
                 renderDistrictStructure();
@@ -4383,93 +4064,6 @@ input,select,textarea{font-size:16px;}
             return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
         }
 
-        function renderDashboardAlerts(data) {
-            const container = document.getElementById('dashboard-alerts-list');
-            const countEl = document.getElementById('dashboard-alerts-count');
-            const churchEl = document.getElementById('dashboard-alerts-church');
-            if (!container || !countEl) return;
-
-            const alerts = Array.isArray(data) ? data : [];
-            const ctx = getActiveChurchContext();
-            if (churchEl) churchEl.textContent = ctx.churchName || 'la iglesia activa';
-            countEl.textContent = `${alerts.length} ${alerts.length === 1 ? 'alerta' : 'alertas'}`;
-
-            if (!alerts.length) {
-                countEl.className = 'inline-flex items-center justify-center text-[10px] font-black uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg';
-                container.innerHTML = `<div class="flex items-center gap-3 p-4 rounded-xl bg-emerald-50 border border-emerald-100"><span class="w-9 h-9 rounded-xl bg-white text-emerald-600 flex items-center justify-center shrink-0"><i class="fas fa-circle-check"></i></span><div><p class="text-sm font-bold text-emerald-900">Todo está al día</p><p class="text-xs text-emerald-700 mt-0.5">No hay alertas importantes para esta iglesia.</p></div></div>`;
-                return;
-            }
-
-            countEl.className = `inline-flex items-center justify-center text-[10px] font-black uppercase tracking-wider ${alerts.some(a=>a.level==='danger') ? 'text-red-700 bg-red-50' : 'text-amber-700 bg-amber-50'} px-2.5 py-1.5 rounded-lg`;
-            const styles = {
-                danger: { box:'border-red-200 bg-red-50/70', icon:'bg-red-100 text-red-700', title:'text-red-900', text:'text-red-700' },
-                warning:{ box:'border-amber-200 bg-amber-50/70', icon:'bg-amber-100 text-amber-700', title:'text-amber-900', text:'text-amber-700' },
-                info:   { box:'border-blue-200 bg-blue-50/70', icon:'bg-blue-100 text-blue-700', title:'text-blue-900', text:'text-blue-700' }
-            };
-            container.innerHTML = alerts.map(a => {
-                const st = styles[a.level] || styles.info;
-                return `<div class="flex items-center gap-3 p-3.5 rounded-xl border ${st.box}">
-                    <span class="w-10 h-10 rounded-xl ${st.icon} flex items-center justify-center shrink-0"><i class="fas ${a.icon || 'fa-bell'}"></i></span>
-                    <div class="min-w-0 flex-1"><p class="text-sm font-bold ${st.title}">${escapeDashboardHtml(a.title)}</p><p class="text-xs ${st.text} mt-0.5">${escapeDashboardHtml(a.text)}</p></div>
-                    ${a.action ? `<button type="button" onclick="${a.action}" class="shrink-0 px-3 py-1.5 rounded-lg bg-white/80 border border-slate-200 text-xs font-bold text-slate-700 hover:bg-white hover:text-blue-700 transition-colors">Ver</button>` : ''}
-                </div>`;
-            }).join('');
-        }
-
-        function buildDashboardAlerts({upcoming, churchFin, expense, budgetTotal, pct, attActivities}) {
-            const alerts = [];
-            const today = new Date();
-            const todayKey = today.toISOString().slice(0,10);
-            const ctx = getActiveChurchContext();
-            const schedulesUpcoming = (savedSchedules || []).filter(s => {
-                const id = s.churchId || normalizeChurchId(s.churchName || '');
-                return id === ctx.churchId && s.date && s.date >= todayKey;
-            });
-
-            const noAttendance = (activities || []).filter(a => {
-                const id = a.churchId || normalizeChurchId(a.churchName || '');
-                if (id !== ctx.churchId || !a.startDate || a.startDate > todayKey || getEffectiveActivityStatus(a) === 'Cancelada') return false;
-                const st = getActivityAttendanceStats(a);
-                return st.total === 0;
-            });
-            if (noAttendance.length) {
-                alerts.push({level:'warning',icon:'fa-clipboard-question',title:`${noAttendance.length} actividad${noAttendance.length===1?'':'es'} sin asistencia`,text:`Hay actividades realizadas o iniciadas sin registro de asistencia.`,action:"switchView('attendance-history')"});
-            }
-
-            const lowParticipation = (upcoming || []).filter(a => {
-                const cap = Number(a.maxCapacity || 0);
-                if (!cap) return false;
-                const participants = Array.isArray(a.participants) ? a.participants.length : 0;
-                return participants < cap && (participants / cap) <= 0.25;
-            });
-            if (lowParticipation.length) {
-                alerts.push({level:'info',icon:'fa-user-group',title:`${lowParticipation.length} actividad${lowParticipation.length===1?'':'es'} con pocos participantes`,text:`Revisa los cupos y confirma la participación antes de la fecha.`,action:"switchView('activities')"});
-            }
-
-            if (upcoming.length) {
-                const next = upcoming[0];
-                const diff = Math.ceil((new Date(`${next.startDate}T00:00:00`) - new Date(`${todayKey}T00:00:00`)) / 86400000);
-                if (diff <= 3) alerts.push({level:'warning',icon:'fa-calendar-day',title:'Actividad próxima',text:`${next.name || next.type || 'Actividad JA'} ${diff <= 0 ? 'es hoy' : `es en ${diff} día${diff===1?'':'s'}`}.`,action:`viewActivityDetails('${String(next.id).replace(/'/g,"\\'")}')`});
-            }
-
-            if (schedulesUpcoming.length === 0) {
-                alerts.push({level:'info',icon:'fa-calendar-plus',title:'No hay programaciones próximas',text:'Genera una programación para las próximas actividades de la iglesia.',action:"switchView('scheduler')"});
-            }
-
-            if (!budgetTotal) {
-                alerts.push({level:'info',icon:'fa-wallet',title:'Presupuesto pendiente',text:`No hay presupuesto registrado para ${today.getFullYear()} en esta iglesia.`,action:"switchView('finances')"});
-            } else if (expense > budgetTotal) {
-                alerts.push({level:'danger',icon:'fa-triangle-exclamation',title:'Presupuesto excedido',text:`Los gastos superan el presupuesto en ${new Intl.NumberFormat('es-CO',{style:'currency',currency:'COP',maximumFractionDigits:0}).format(expense-budgetTotal)}.`,action:"switchView('finances')"});
-            } else if (pct >= 80) {
-                alerts.push({level:'warning',icon:'fa-chart-pie',title:'Presupuesto próximo a agotarse',text:`La ejecución financiera está en ${pct}%.`,action:"switchView('finances')"});
-            }
-
-            if (!attActivities.length && upcoming.length) {
-                alerts.push({level:'info',icon:'fa-chart-line',title:'Sin registros de asistencia',text:'Aún no hay registros de asistencia en las actividades de esta iglesia.',action:"switchView('attendance-history')"});
-            }
-            return alerts.slice(0, 6);
-        }
-
         function renderDashboardEnhanced() {
             const ctx = getActiveChurchContext();
             const churchName = ctx.churchName || 'Peniel';
@@ -4521,7 +4115,6 @@ input,select,textarea{font-size:16px;}
             const ap=document.getElementById('dash-attendance-percent');if(ap)ap.textContent=attPct+'%';
             const ad=document.getElementById('dash-attendance-detail');if(ad)ad.textContent=attTotals.total?`${attTotals.present} presentes de ${attTotals.total} registros`:'Sin registros todavía';
             const al=document.getElementById('dash-attendance-list');if(al)al.innerHTML=`<div class="p-4 rounded-xl bg-emerald-50 border border-emerald-100"><p class="text-[10px] font-bold uppercase text-emerald-700">Presentes</p><p class="text-xl font-extrabold text-emerald-900 mt-1">${attTotals.present}</p></div><div class="p-4 rounded-xl bg-red-50 border border-red-100"><p class="text-[10px] font-bold uppercase text-red-700">No asistieron</p><p class="text-xl font-extrabold text-red-900 mt-1">${attTotals.absent}</p></div><div class="p-4 rounded-xl bg-amber-50 border border-amber-100"><p class="text-[10px] font-bold uppercase text-amber-700">Justificados</p><p class="text-xl font-extrabold text-amber-900 mt-1">${attTotals.justified}</p></div>`;
-            renderDashboardAlerts(buildDashboardAlerts({upcoming, churchFin, expense, budgetTotal, pct, attActivities}));
         }
 
         function renderDashboard() {
@@ -5964,7 +5557,7 @@ input,select,textarea{font-size:16px;}
         }
 
         // ==========================================
-        // 9. UTILIDADES, MODALES Y NOTIFICACIONES
+        // 9. UTILIDADES Y MODALES
         // ==========================================
         let tempUploadedLogoData = '';
 
@@ -7786,15 +7379,6 @@ input,select,textarea{font-size:16px;}
 
         // Exponer funciones al ámbito global window para eventos inline en HTML (necesario en type="module")
         window.quickAction = quickAction;
-        window.openNotificationsFromHeader = openNotificationsFromHeader;
-        // Funciones del Centro de Notificaciones usadas por botones inline.
-        // Al estar el código dentro de type="module", deben exponerse
-        // explícitamente en window para que onclick="..." pueda invocarlas.
-        window.toggleNotificationRead = toggleNotificationRead;
-        window.markAllNotificationsRead = markAllNotificationsRead;
-        window.clearNotificationHistory = clearNotificationHistory;
-        window.openNotificationAction = openNotificationAction;
-        window.enableAutomaticReminders = enableAutomaticReminders;
         // Actualiza el estado visual automáticamente cada minuto.
         // No cambia el valor guardado en Firestore.
         setInterval(() => {
@@ -8192,31 +7776,8 @@ function printProgramRegistration(){const sch=savedSchedules.find(x=>x.id===sele
   else initSidebarScroll();
 })();
 
-        window.renderNotifications = renderNotifications;
-        window.markAllNotificationsRead = markAllNotificationsRead;
-        window.clearNotificationHistory = clearNotificationHistory;
-        window.toggleNotificationRead = toggleNotificationRead;
-        window.openNotificationAction = openNotificationAction;
-        window.enableAutomaticReminders = enableAutomaticReminders;
-        window.runAutomaticReminders = runAutomaticReminders;
-        window.updateAutomaticReminderStatus = updateAutomaticReminderStatus;
         window.updateOfflineConnectivityStatus = updateOfflineConnectivityStatus;
         window.checkOfflinePendingWrites = checkOfflinePendingWrites;
-</script>
-
-<script id="peniel-auto-reminder-cycle">
-(function(){
-  function startAutomaticReminderCycle(){
-    if(typeof window.runAutomaticReminders !== 'function') return;
-    setTimeout(function(){ window.runAutomaticReminders(false); }, 3500);
-    setInterval(function(){ window.runAutomaticReminders(false); }, 5 * 60 * 1000);
-    document.addEventListener('visibilitychange', function(){
-      if(!document.hidden) setTimeout(function(){ window.runAutomaticReminders(false); }, 500);
-    });
-  }
-  if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',startAutomaticReminderCycle);
-  else startAutomaticReminderCycle();
-})();
 </script>
 <script id="peniel-etapa25-pwa">
 (function(){
