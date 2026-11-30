@@ -1,4 +1,4 @@
-const CACHE_NAME = 'peniel-next-v33-password-reset';
+const CACHE_NAME = 'peniel-next-v34-alert-center';
 const APP_SHELL = [
   './',
   './index.html',

@@ -128,6 +128,15 @@ input,select,textarea{font-size:16px;}
 }
 @media(display-mode:standalone){body{padding-top:env(safe-area-inset-top);padding-bottom:max(1rem,env(safe-area-inset-bottom));}}
 </style>
+
+<style id="peniel-alert-center">
+  .alert-bell-btn{position:relative}
+  .alert-bell-badge{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 4px;border-radius:999px;background:#dc2626;color:#fff;font-size:10px;font-weight:800;line-height:18px;text-align:center;box-shadow:0 0 0 2px #0f172a}
+  .alert-bell-btn.has-alerts i{animation:penielBellPulse 1.8s ease-in-out infinite}
+  @keyframes penielBellPulse{0%,100%{transform:rotate(0)}20%{transform:rotate(10deg)}40%{transform:rotate(-10deg)}60%{transform:rotate(6deg)}80%{transform:rotate(-4deg)}}
+  #alert-center-list::-webkit-scrollbar{width:5px}
+  #alert-center-list::-webkit-scrollbar-thumb{background:#cbd5e1;border-radius:999px}
+</style>
 </head>
 <body class="bg-slate-50 text-slate-800 font-sans antialiased selection:bg-blue-600 selection:text-white pb-20 lg:pb-0">
 <!-- ========================================================== -->
@@ -246,6 +255,9 @@ input,select,textarea{font-size:16px;}
 </div>
 </div>
 <div class="flex items-center gap-2">
+<button class="alert-bell-btn p-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 focus:outline-none" id="mobile-alert-bell" onclick="openAlertCenter()" title="Centro de alertas" aria-label="Centro de alertas">
+<i class="fas fa-bell text-sm"></i><span class="alert-bell-badge hidden" id="mobile-alert-badge">0</span>
+</button>
 <button class="p-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 focus:outline-none" onclick="openInstallGuideModal()" title="Instalar App">
 <i class="fas fa-download text-sm"></i>
 </button>
@@ -284,7 +296,12 @@ input,select,textarea{font-size:16px;}
 <div class="app-brand-logo-box w-11 h-11 rounded-2xl bg-[#1A367E] flex items-center justify-center text-white font-black text-xl shadow-lg overflow-hidden shrink-0 border border-cyan-400/20">
 </div>
 <div class="min-w-0">
-<div class="flex items-center gap-2 min-w-0"><h2 class="app-brand-title text-white font-bold text-lg tracking-tight truncate">Peniel Next</h2></div>
+<div class="flex items-center gap-2 min-w-0">
+<h2 class="app-brand-title text-white font-bold text-lg tracking-tight truncate">Peniel Next</h2>
+<button class="alert-bell-btn ml-1 w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-amber-400 flex items-center justify-center shrink-0" id="desktop-alert-bell" onclick="openAlertCenter()" title="Centro de alertas" aria-label="Centro de alertas">
+<i class="fas fa-bell text-sm"></i><span class="alert-bell-badge hidden" id="desktop-alert-badge">0</span>
+</button>
+</div>
 <span class="inline-flex items-center gap-1.5 text-xs text-emerald-400 font-medium" id="sidebar-sync-indicator">
 <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
                                 Nube Sincronizada
@@ -2395,6 +2412,31 @@ input,select,textarea{font-size:16px;}
 </div>
 </div>
 </div>
+
+<!-- Centro de Alertas -->
+<div class="fixed inset-0 z-[85] bg-slate-950/60 backdrop-blur-sm hidden items-center justify-center p-4" id="alert-center-modal" onclick="if(event.target===this) closeAlertCenter()">
+  <div class="w-full max-w-lg bg-white rounded-3xl shadow-2xl overflow-hidden">
+    <div class="px-5 sm:px-6 py-4 bg-slate-900 text-white flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-300 flex items-center justify-center"><i class="fas fa-bell"></i></div>
+        <div>
+          <h2 class="text-lg font-extrabold">Centro de Alertas</h2>
+          <p class="text-[11px] text-slate-400" id="alert-center-subtitle">Iglesia activa</p>
+        </div>
+      </div>
+      <button class="w-9 h-9 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white" onclick="closeAlertCenter()" aria-label="Cerrar">
+        <i class="fas fa-xmark"></i>
+      </button>
+    </div>
+    <div class="p-4 sm:p-5">
+      <div id="alert-center-list" class="space-y-3 max-h-[55vh] overflow-y-auto pr-1"></div>
+      <div class="mt-4 pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+        <button class="text-xs font-bold text-slate-500 hover:text-slate-800" onclick="clearAlertDismissals()">Marcar alertas como vistas</button>
+        <button class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold" onclick="closeAlertCenter()">Cerrar</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="fixed bottom-20 lg:bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none" id="toast-container"></div>
 <!-- ========================================================== -->
 <!-- JAVASCRIPT: NUBE EN TIEMPO REAL, ROLES Y PWA               -->
@@ -3622,6 +3664,7 @@ input,select,textarea{font-size:16px;}
             sessionStorage.setItem('ja_active_church', activeChurch);
             resetPendingClubAssignmentsForActiveChurch();
             renderActiveChurchSelector();
+            refreshAlertCenter();
 
             // Refrescar inmediatamente la base visible de miembros sin esperar
             // al siguiente evento de Firestore.
@@ -3655,6 +3698,7 @@ input,select,textarea{font-size:16px;}
                     }
                     renderSavedSchedules();
                     renderDraftSchedule();
+                    refreshAlertCenter();
                 }).catch(err => console.error('Error al cambiar programaciones por iglesia:', err));
 
                 const membersCol = collection(db, 'artifacts', appId, 'public', 'data', 'ja_members');
@@ -4298,6 +4342,176 @@ input,select,textarea{font-size:16px;}
             }
         }
 
+
+        // ==========================================
+        // CENTRO DE ALERTAS
+        // ==========================================
+        let alertCenterTimer = null;
+
+        function getAlertChurchKey() {
+            return normalizeChurchId(getActiveChurchContext().churchName || activeChurch || 'Peniel');
+        }
+
+        function getDismissedAlertIds() {
+            try {
+                return JSON.parse(localStorage.getItem(`peniel_alerts_dismissed_${getAlertChurchKey()}`) || '[]');
+            } catch (_) { return []; }
+        }
+
+        function saveDismissedAlertIds(ids) {
+            try {
+                localStorage.setItem(`peniel_alerts_dismissed_${getAlertChurchKey()}`, JSON.stringify(ids.slice(-100)));
+            } catch (_) {}
+        }
+
+        function alertDateInfo(dateValue, timeValue='') {
+            if (!dateValue) return null;
+            const raw = String(dateValue).slice(0,10);
+            const parts = raw.split('-').map(Number);
+            if (parts.length !== 3 || parts.some(Number.isNaN)) return null;
+            const d = new Date(parts[0], parts[1]-1, parts[2]);
+            if (timeValue && /^\d{1,2}:\d{2}$/.test(String(timeValue))) {
+                const [h,m] = String(timeValue).split(':').map(Number);
+                d.setHours(h,m,0,0);
+            } else d.setHours(0,0,0,0);
+            return d;
+        }
+
+        function buildAlertItems() {
+            const now = new Date();
+            const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+            const horizon = new Date(today);
+            horizon.setDate(horizon.getDate() + 7);
+            const items = [];
+
+            (Array.isArray(activities) ? activities : []).forEach(activity => {
+                if (String(activity.status || '').toLowerCase() === 'cancelada') return;
+                const d = alertDateInfo(activity.startDate, activity.startTime);
+                if (!d || d < now || d > new Date(horizon.getFullYear(), horizon.getMonth(), horizon.getDate(), 23,59,59)) return;
+                const id = `activity-${activity.id || activity.name || activity.startDate}`;
+                items.push({
+                    id,
+                    type:'activity',
+                    icon:'fa-calendar-days',
+                    iconClass:'bg-blue-50 text-blue-600',
+                    title: activity.name || activity.type || 'Actividad JA',
+                    text: `${activity.type ? activity.type + ' · ' : ''}${formatAlertDate(d)}${activity.startTime ? ' · ' + activity.startTime : ''}`,
+                    action: () => { closeAlertCenter(); switchView('activities'); },
+                    priority: d.toDateString() === today.toDateString() ? 0 : 1,
+                    date:d
+                });
+            });
+
+            (Array.isArray(savedSchedules) ? savedSchedules : []).forEach(schedule => {
+                const d = alertDateInfo(schedule.date, schedule.startTime || schedule.time);
+                if (!d || d < now || d > new Date(horizon.getFullYear(), horizon.getMonth(), horizon.getDate(), 23,59,59)) return;
+                const id = `schedule-${schedule.id || schedule.date}`;
+                items.push({
+                    id,
+                    type:'schedule',
+                    icon:'fa-calendar-check',
+                    iconClass:'bg-emerald-50 text-emerald-600',
+                    title: schedule.title || schedule.name || schedule.programName || 'Programación',
+                    text: `${formatAlertDate(d)}${schedule.startTime || schedule.time ? ' · ' + (schedule.startTime || schedule.time) : ''}`,
+                    action: () => { closeAlertCenter(); switchView('scheduler'); },
+                    priority: d.toDateString() === today.toDateString() ? 0 : 1,
+                    date:d
+                });
+            });
+
+            return items.sort((a,b) => a.priority-b.priority || a.date-b.date).slice(0, 30);
+        }
+
+        function formatAlertDate(d) {
+            const today = new Date();
+            const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate()+1);
+            if (d.toDateString() === today.toDateString()) return 'Hoy';
+            if (d.toDateString() === tomorrow.toDateString()) return 'Mañana';
+            return d.toLocaleDateString('es-CO', {day:'2-digit', month:'short'});
+        }
+
+        function refreshAlertCenter() {
+            const items = buildAlertItems();
+            const dismissed = new Set(getDismissedAlertIds());
+            const pending = items.filter(item => !dismissed.has(item.id));
+            const count = pending.length;
+
+            ['desktop-alert-badge','mobile-alert-badge'].forEach(id => {
+                const badge = document.getElementById(id);
+                if (!badge) return;
+                badge.textContent = count > 99 ? '99+' : String(count);
+                badge.classList.toggle('hidden', count === 0);
+            });
+            ['desktop-alert-bell','mobile-alert-bell'].forEach(id => {
+                const bell = document.getElementById(id);
+                if (bell) bell.classList.toggle('has-alerts', count > 0);
+            });
+
+            const list = document.getElementById('alert-center-list');
+            if (!list) return;
+            if (!items.length) {
+                list.innerHTML = `
+                  <div class="py-10 text-center">
+                    <div class="w-14 h-14 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mx-auto mb-3"><i class="fas fa-circle-check text-xl"></i></div>
+                    <p class="font-extrabold text-slate-800">No hay alertas próximas</p>
+                    <p class="text-xs text-slate-500 mt-1">No hay actividades ni programaciones para los próximos 7 días.</p>
+                  </div>`;
+                return;
+            }
+            list.innerHTML = items.map(item => `
+              <button type="button" onclick="runAlertAction('${String(item.id).replace(/'/g,"\\'")}')" class="w-full text-left flex items-start gap-3 p-3 rounded-2xl border ${dismissed.has(item.id) ? 'border-slate-200 bg-slate-50 opacity-60' : 'border-amber-200 bg-amber-50/50'} hover:bg-white transition-colors">
+                <span class="w-10 h-10 rounded-xl ${item.iconClass} flex items-center justify-center shrink-0"><i class="fas ${item.icon}"></i></span>
+                <span class="min-w-0">
+                  <span class="block text-sm font-extrabold text-slate-900 truncate">${escapeAlertHtml(item.title)}</span>
+                  <span class="block text-xs text-slate-500 mt-0.5">${escapeAlertHtml(item.text)}</span>
+                  <span class="block text-[10px] font-bold mt-1 ${dismissed.has(item.id) ? 'text-slate-400' : 'text-amber-700'}">${dismissed.has(item.id) ? 'Vista' : 'Pendiente'}</span>
+                </span>
+              </button>
+            `).join('');
+            const subtitle = document.getElementById('alert-center-subtitle');
+            if (subtitle) subtitle.textContent = `Iglesia activa: ${getActiveChurchContext().churchName}`;
+        }
+
+        function escapeAlertHtml(value) {
+            return String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[ch]));
+        }
+
+        function runAlertAction(id) {
+            const item = buildAlertItems().find(x => x.id === id);
+            if (item && typeof item.action === 'function') item.action();
+        }
+
+        function openAlertCenter() {
+            refreshAlertCenter();
+            const modal = document.getElementById('alert-center-modal');
+            if (modal) {
+                modal.classList.remove('hidden');
+                modal.classList.add('flex');
+            }
+        }
+
+        function closeAlertCenter() {
+            const modal = document.getElementById('alert-center-modal');
+            if (modal) {
+                modal.classList.add('hidden');
+                modal.classList.remove('flex');
+            }
+        }
+
+        function clearAlertDismissals() {
+            const items = buildAlertItems();
+            saveDismissedAlertIds(items.map(item => item.id));
+            refreshAlertCenter();
+            showToast('Alertas marcadas como vistas.', 'success');
+        }
+
+        window.openAlertCenter = openAlertCenter;
+        window.closeAlertCenter = closeAlertCenter;
+        window.runAlertAction = runAlertAction;
+        window.clearAlertDismissals = clearAlertDismissals;
+        window.refreshAlertCenter = refreshAlertCenter;
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAlertCenter(); });
+
         function initGlobalSearch() {
             const input = document.getElementById('global-search-input');
             const clear = document.getElementById('global-search-clear');
@@ -4379,9 +4593,11 @@ input,select,textarea{font-size:16px;}
                 renderActivitiesCalendar();
                 renderActivitiesList();
             }
+            refreshAlertCenter();
         }
 
         initGlobalSearch();
+        if (!alertCenterTimer) alertCenterTimer = setInterval(refreshAlertCenter, 60000);
         document.getElementById('active-church-select')?.addEventListener('change', () => setTimeout(refreshGlobalSearch, 50));
 
         function updateSidebarBadges() {
@@ -7041,6 +7257,7 @@ input,select,textarea{font-size:16px;}
                 activities = migratedActivities.filter(activity => (activity.churchId || normalizeChurchId(activity.churchName || '')) === activeChurchId);
                 activities.sort((a,b) => String(a.startDate||'').localeCompare(String(b.startDate||'')) || String(a.startTime||'').localeCompare(String(b.startTime||'')));
                 renderActivitiesList();
+                refreshAlertCenter();
                 if (typeof renderAttendanceHistory === 'function') renderAttendanceHistory();
             } catch (error) {
                 console.error('Error cargando actividades:', error);
