@@ -740,6 +740,7 @@ input,select,textarea{font-size:16px;}
 <div class="bg-white p-6 rounded-2xl shadow-xs border border-slate-200/80" id="church-access-admin-card">
   <div class="flex items-center gap-3 mb-4"><div class="w-11 h-11 rounded-xl bg-amber-50 text-amber-700 flex items-center justify-center"><i class="fas fa-key"></i></div><div><h2 class="font-extrabold text-slate-900">Administradores por iglesia</h2><p class="text-xs text-slate-500">Vincula cada cuenta de administrador con una sola iglesia.</p></div></div>
   <div class="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 mb-4"><strong>Importante:</strong> la vinculación se aplica también en Firebase. Un administrador de iglesia no puede cambiar a otra iglesia ni consultar sus datos.</div>
+  <div class="p-4 rounded-xl bg-blue-50 border border-blue-200 text-xs text-blue-900 mb-4"><strong>Restablecimiento:</strong> el botón envía al administrador un enlace seguro de Firebase para crear una nueva contraseña. Las contraseñas nunca se guardan en Firestore.</div>
   <div class="grid md:grid-cols-[1fr_1fr_auto] gap-3 items-end">
     <div><label class="block text-xs font-bold text-slate-600 mb-2">Correo de la cuenta</label><input id="church-access-email" type="email" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm" placeholder="admin@peniel.com"></div>
     <div><label class="block text-xs font-bold text-slate-600 mb-2">Iglesia</label><select id="church-access-church" class="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-sm"></select></div>
@@ -2400,7 +2401,7 @@ input,select,textarea{font-size:16px;}
 <!-- ========================================================== -->
 <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut, updatePassword, sendPasswordResetEmail } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, waitForPendingWrites, doc, setDoc as firestoreSetDoc, getDoc, getDocs, onSnapshot, collection, query, where, deleteDoc as firestoreDeleteDoc, writeBatch as firestoreWriteBatch } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
@@ -2804,7 +2805,6 @@ input,select,textarea{font-size:16px;}
                         currentUserRole = 'admin';
                         churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
                         sessionStorage.setItem('ja_session_role', 'admin');
-                        await ensureChurchAdminProfiles();
                     } else if (currentUser.uid === VIEWER_UID) {
                         currentUserRole = 'viewer';
                         sessionStorage.setItem('ja_session_role', 'viewer');
@@ -2831,7 +2831,6 @@ input,select,textarea{font-size:16px;}
                         currentUserRole = 'admin';
                         churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias' };
                         sessionStorage.setItem('ja_session_role', 'admin');
-                        await ensureChurchAdminProfiles();
                     } else if (user && user.uid === VIEWER_UID) {
                         currentUserRole = 'viewer';
                         sessionStorage.setItem('ja_session_role', 'viewer');
@@ -3213,45 +3212,6 @@ input,select,textarea{font-size:16px;}
             return churchAccessProfile;
         }
 
-        // Cuentas administrativas iniciales por iglesia.
-        // Solo el Administrador General puede crear estas vinculaciones en Firestore.
-        const CHURCH_ADMIN_ACCOUNTS = [
-            { email: 'admin@nuevasion.com', churchName: 'Nueva Sion' },
-            { email: 'admin@emmanuel.com', churchName: 'Emmanuel' },
-            { email: 'admin@renacer.com', churchName: 'Renacer' },
-            { email: 'admin@nuevaluz.com', churchName: 'Nueva Luz' },
-            { email: 'admin@canaan.com', churchName: 'Canaán' },
-            { email: 'admin@lavoz.com', churchName: 'La Voz' },
-            { email: 'admin@alfaomega.com', churchName: 'Alfa y omega' }
-        ];
-
-        async function ensureChurchAdminProfiles() {
-            if (!cloudReady || !db || !currentUser) return;
-            const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
-            if (currentUser.uid !== ADMIN_UID) return;
-
-            for (const account of CHURCH_ADMIN_ACCOUNTS) {
-                const email = account.email.toLowerCase();
-                const ref = doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', email);
-                try {
-                    const snap = await getDoc(ref);
-                    if (!snap.exists()) {
-                        await firestoreSetDoc(ref, {
-                            email,
-                            role: 'churchAdmin',
-                            churchId: normalizeChurchId(account.churchName),
-                            churchName: account.churchName,
-                            mustChangePassword: true,
-                            createdAt: new Date().toISOString(),
-                            updatedAt: new Date().toISOString()
-                        });
-                    }
-                } catch (error) {
-                    console.warn('No se pudo preparar la cuenta administrativa de', account.churchName, error);
-                }
-            }
-        }
-
         function getChurchScopedCollection(collectionName) {
             const ref = collection(db, 'artifacts', appId, 'public', 'data', collectionName);
             if (isChurchAdmin()) {
@@ -3362,7 +3322,6 @@ input,select,textarea{font-size:16px;}
                 await loadChurchAccessProfile();
                 const ADMIN_UID = 'mfz5I6gL6QT4LLUtWIsdQyhKG312';
                 if (currentUser.uid === ADMIN_UID) {
-                    await ensureChurchAdminProfiles();
                     currentUserRole = 'admin';
                     churchAccessProfile = { role: 'superadmin', churchId: '', churchName: 'Todas las iglesias', email: currentUser.email || '' };
                 } else if (churchAccessProfile?.role === 'churchAdmin' && churchAccessProfile.churchId) {
@@ -3928,9 +3887,12 @@ input,select,textarea{font-size:16px;}
                 const rows = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(x => x.role === 'churchAdmin');
                 if (!rows.length) { list.innerHTML = '<div class="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-500">Todavía no hay administradores de iglesia vinculados.</div>'; return; }
                 list.innerHTML = rows.sort((a,b)=>String(a.churchName||'').localeCompare(String(b.churchName||''))).map(row => `
-                  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
-                    <div><p class="text-sm font-bold text-slate-800">${escapeActivityHtml(row.email || row.id)}</p><p class="text-xs text-slate-500">${escapeActivityHtml(row.churchName || row.churchId || '')}</p></div>
-                    <button type="button" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 text-xs font-bold" onclick="removeChurchAdminAccess('${escapeActivityHtml(row.id)}')"><i class="fas fa-unlink mr-1"></i>Desvincular</button>
+                  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="min-w-0"><p class="text-sm font-bold text-slate-800 break-all">${escapeActivityHtml(row.email || row.id)}</p><p class="text-xs text-slate-500">${escapeActivityHtml(row.churchName || row.churchId || '')}</p><p class="text-[11px] mt-1 ${row.mustChangePassword ? 'text-amber-700' : 'text-emerald-700'}">${row.mustChangePassword ? 'Cambio de contraseña pendiente' : 'Contraseña establecida'}</p></div>
+                    <div class="flex flex-wrap gap-2 shrink-0">
+                      <button type="button" class="px-3 py-2 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold hover:bg-blue-100" onclick="sendChurchAdminPasswordReset('${escapeActivityHtml(row.email || row.id)}')"><i class="fas fa-key mr-1"></i>Restablecer contraseña</button>
+                      <button type="button" class="px-3 py-2 rounded-lg bg-red-50 text-red-700 text-xs font-bold hover:bg-red-100" onclick="removeChurchAdminAccess('${escapeActivityHtml(row.id)}')"><i class="fas fa-unlink mr-1"></i>Desvincular</button>
+                    </div>
                   </div>`).join('');
             } catch (error) {
                 console.error('Error cargando administradores por iglesia:', error);
@@ -3953,6 +3915,42 @@ input,select,textarea{font-size:16px;}
                 showToast(`Cuenta vinculada a ${churchName}.`, 'success');
             } catch (error) { console.error(error); showToast('No fue posible guardar la vinculación.', 'error'); }
         }
+
+        window.sendChurchAdminPasswordReset = async function(email) {
+            if (!isSuperAdmin() || !auth || !currentUser) {
+                showToast('Solo el Administrador General puede restablecer contraseñas.', 'error');
+                return;
+            }
+            const normalizedEmail = String(email || '').trim().toLowerCase();
+            if (!normalizedEmail || !normalizedEmail.includes('@')) {
+                showToast('La cuenta no tiene un correo válido.', 'error');
+                return;
+            }
+            if (!confirm(`¿Enviar un enlace de restablecimiento de contraseña a ${normalizedEmail}?`)) return;
+            try {
+                await sendPasswordResetEmail(auth, normalizedEmail);
+                if (db) {
+                    const accessRef = doc(db, 'artifacts', appId, 'public', 'data', 'ja_church_access', normalizedEmail);
+                    await firestoreSetDoc(accessRef, { mustChangePassword: false, passwordResetRequestedAt: new Date().toISOString(), passwordResetBy: currentUser.uid }, { merge: true });
+                }
+                await renderChurchAccessManager();
+                showToast(`Se envió el enlace de restablecimiento a ${normalizedEmail}.`, 'success');
+            } catch (error) {
+                console.error('Error enviando restablecimiento de contraseña:', error);
+                const code = error?.code || '';
+                if (code === 'auth/user-not-found') {
+                    showToast('No existe una cuenta de Firebase Authentication con ese correo.', 'error');
+                } else if (code === 'auth/invalid-email') {
+                    showToast('El correo no es válido.', 'error');
+                } else if (code === 'auth/too-many-requests') {
+                    showToast('Firebase bloqueó temporalmente nuevos intentos. Espera unos minutos y vuelve a intentarlo.', 'error');
+                } else if (code === 'auth/network-request-failed') {
+                    showToast('No se pudo conectar con Firebase. Revisa tu conexión.', 'error');
+                } else {
+                    showToast('No fue posible enviar el restablecimiento. Revisa la configuración de correo de Firebase.', 'error');
+                }
+            }
+        };
 
         async function removeChurchAdminAccess(email) {
             if (!isSuperAdmin() || !db || !email) return;
